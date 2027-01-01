@@ -64,17 +64,17 @@ export function createQueue(myGrid) {
 }
 
 // ------------------------------------------------------------------ operator
-// host: { slotLen(), canRun() (transmit enabled and in control), autoNext(), order(), pendingActive(), work(entry), callCq(), idle() }
+// host: { slotLen(), canRun() (transmit enabled and in control), autoNext(), order(), pendingActive(), work(entry), callCq(afterBreak), idle() }
 export function createOperator(host, queue) {
   let engaged = "", autoCq = false, settleAt = 0, cqAt = 0;
   const slotEnd = (t, ahead) => (Math.floor(t / host.slotLen()) + ahead) * host.slotLen() + 0.3;
-  function next(t) {
+  function next(t, afterBreak = false) {
     settleAt = cqAt = 0;
     queue.prune(t);
     if (!host.canRun()) return;
     const e = (autoCq || host.autoNext()) ? queue.sorted(host.order())[0] : null;
     if (e) { engaged = e.call; queue.remove(e.call); host.work(e); }
-    else if (autoCq) host.callCq();
+    else if (autoCq) host.callCq(afterBreak);
     else host.idle();
   }
   const op = {
@@ -113,7 +113,7 @@ export function createOperator(host, queue) {
     },
     tick(t) {
       if (settleAt && t >= settleAt) { settleAt = 0; if (!host.pendingActive()) { queue.giveUp(engaged, t); engaged = ""; next(t); } }
-      else if (cqAt && t >= cqAt) next(t);
+      else if (cqAt && t >= cqAt) next(t, true);              // the listening break is over
     },
     stop() { engaged = ""; autoCq = false; settleAt = cqAt = 0; },
   };
@@ -134,8 +134,8 @@ export function busySegments(rows) {
 
 // ------------------------------------------------------------------ clear frequency
 // rows: recent waterfall rows (Uint8Array of 240 columns, 12.5 Hz each, 0 = noise floor, 6 per dB) heard in slots of OUR transmit parity, grouped per slot: [[row, ...], ...]
-// decodes: audio frequencies of stations decoded in those slots. Returns { f, busy } (busy = the level found in the gap) or null when nothing has been heard yet.
-export function suggestFrequency(slotRows, decodes, width, near = 1500) {
+// decodes: audio frequencies of stations decoded in those slots. mine / other: busySegments of the last slot of our parity (yellow) and of the other one (blue). Returns { f, busy } (busy = the level found in the gap) or null when nothing has been heard yet.
+export function suggestFrequency(slotRows, decodes, width, mine = [], other = []) {
   if (!slotRows.length && !decodes.length) return null;
   const COL = 12.5, level = new Float64Array(240);
   for (const rows of slotRows) {                                  // the average over each slot, and the busiest slot of each column
@@ -146,12 +146,15 @@ export function suggestFrequency(slotRows, decodes, width, near = 1500) {
     }
   }
   for (const f of decodes) for (let c = Math.max(0, Math.floor((f - 5) / COL)); c <= Math.min(239, Math.floor((f + width + 5) / COL)); c++) level[c] = Math.max(level[c], 128);
-  const GUARD = 25;
+  const GUARD = 25, LOW = 200, QUIET = 30, BLUE_HZ = 500;          // QUIET: a gap at or under this level is open; among open gaps the lowest wins
   let best = null;
-  for (let f = 300; f <= 2700 - width; f += 10) {
+  for (let f = LOW; f <= 2700 - width; f += 10) {
     let peak = 0, sum = 0, n = 0;
     for (let c = Math.floor((f - GUARD) / COL); c <= Math.floor((f + width + GUARD) / COL); c++) { peak = Math.max(peak, level[c]); sum += level[c]; n++; }
-    const score = peak + sum / n + Math.abs(f - near) / 400;      // quietest first; among equals, nearest to where we already are
+    // Low first, then clear before blue: among open gaps the lowest, where one in use in the other slots counts as BLUE_HZ higher than it is.
+    // With nothing open: the quietest, still leaning low (1000 Hz higher counts as 10 levels, under 2 dB, busier).
+    const used = (segments) => { for (let k = Math.floor(f / 50); k <= Math.floor((f + width - 1) / 50); k++) if (segments[k]) return true; return false; };
+    const score = peak <= QUIET && !used(mine) ? f + (used(other) ? BLUE_HZ : 0) : 1e6 + peak + sum / n + (f - LOW) / 100;
     if (!best || score < best.score) best = { f, busy: Math.round(peak), score };
   }
   return { f: best.f, busy: best.busy };

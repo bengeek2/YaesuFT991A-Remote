@@ -63,7 +63,7 @@ export function createFtx(host, ctx) {
           <button type="button" id="fx-halt" class="danger">Halt TX</button>
           <button type="button" id="fx-answer" class="active" title="Answer the decode you tapped (the same as tapping it twice)">Answer</button>
           <button type="button" id="fx-cq" class="active">Call CQ</button>
-          <button type="button" id="fx-autocq" class="led" title="Call CQ again and again, working whoever answers. After the repeats set in FT settings it listens through an even and an odd slot before calling again.">Auto CQ</button>
+          <button type="button" id="fx-autocq" class="led" title="Call CQ again and again, working whoever answers. After the repeats set in FT settings it listens through an even and an odd slot, then moves to an open spot (unless Hold TX frequency is ticked) and calls again.">Auto CQ</button>
           <button type="button" id="fx-reset" title="Stop transmitting, forget the contact in progress and empty both lists and the waterfall">Reset all</button>
           <span id="fx-pwr"></span>
           <label class="ftx-par">TX <select id="fx-par" aria-label="Transmit in even or odd slots"><option value="0">even</option><option value="1">odd</option></select></label>
@@ -189,7 +189,7 @@ export function createFtx(host, ctx) {
       $("fx-dx").value = e.call;
       follow(r);
     },
-    callCq() { qso = { stage: "cq" }; sendTx(`CQ ${my()} ${grid4()}`.trim(), txParity); paintTop(); },
+    callCq(afterBreak) { if (afterBreak) moveToClear(); qso = { stage: "cq" }; sendTx(`CQ ${my()} ${grid4()}`.trim(), txParity); paintTop(); },
     idle: () => haltAuto(),
   }, queue);
   function paintQueue() {
@@ -492,17 +492,26 @@ export function createFtx(host, ctx) {
     wfRows.get(idx).push(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
   }
   function suggest() {
-    const L = slotLen(), parity = info.pending ? info.pending.parity : txParity, now = nowS();
-    const rows = [...wfRows].filter(([k, r]) => k % 2 === parity && r.length >= L * 3).sort((a, b) => b[0] - a[0]).slice(0, 4).map(([, r]) => r);
-    const dial = S.state.frequency || 0;
-    const decodes = info.history.filter((r) => r.mode === info.mode && r.parity === parity && now - r.t0 < 120 && Math.abs((r.hz || dial) - dial) < 100).flatMap((r) => r.items.map((i) => i.f));
-    const found = suggestFrequency(rows, decodes, BW[info.mode] || 50, txHz);
-    const side = parity ? "odd" : "even";
+    const parity = info.pending ? info.pending.parity : txParity, side = parity ? "odd" : "even";
+    const { found, heard } = findClear(parity);
     if (!found) return toast(`Nothing heard in ${side} slots yet: listen through one or two of them first.`);
     sug = found.f;
     const b = $("fx-usesug"); b.hidden = false; b.textContent = `Use ${sug} Hz`;
-    toast(`${sug} Hz looks ${found.busy < 40 ? "clear" : "the least busy, though not empty,"} in ${side} slots (${rows.length} heard).`);
+    toast(`${sug} Hz looks ${found.busy < 40 ? "clear" : "the least busy, though not empty,"} in ${side} slots (${heard} heard).`);
     drawOverlay();
+  }
+  // after Auto CQ's listening break: move to an open spot before calling again, unless the TX frequency is held
+  function moveToClear() {
+    const f = hold ? null : findClear(txParity).found?.f;
+    if (f == null || f === txHz) return;
+    txHz = f; pref.set("ftxTx", txHz); $("fx-txhz").value = txHz; drawOverlay();
+  }
+  function findClear(parity) {
+    const L = slotLen(), now = nowS(), latest = Math.floor(now / L) - 8;
+    const rows = [...wfRows].filter(([k, r]) => k >= latest && k % 2 === parity && r.length >= L * 3).sort((a, b) => b[0] - a[0]).slice(0, 4).map(([, r]) => r);
+    const dial = S.state.frequency || 0;
+    const decodes = info.history.filter((r) => r.mode === info.mode && r.parity === parity && now - r.t0 < 120 && Math.abs((r.hz || dial) - dial) < 100).flatMap((r) => r.items.map((i) => i.f));
+    return { found: suggestFrequency(rows, decodes, BW[info.mode] || 50, lastBusy(parity), lastBusy(1 - parity)), heard: rows.length };
   }
   $("fx-suggest").onclick = suggest;
   $("fx-usesug").onclick = () => { if (sug == null) return; const f = sug; sug = null; $("fx-usesug").hidden = true; setTxHz(f); };
@@ -542,11 +551,16 @@ export function createFtx(host, ctx) {
     g.fillStyle = "#ef4444";
     g.fillRect(x, 0, bw, 3); g.fillRect(x, 0, 2, 10); g.fillRect(x + bw - 2, 0, 2, 10);
   }
+  // the segments in use in the last complete slot heard of this parity (none if that was more than two minutes ago)
+  function lastBusy(parity) {
+    const now = Math.floor(nowS() / slotLen());
+    const last = [...wfRows].filter(([k, r]) => k % 2 === parity && k < now && now - k <= 8 && r.length >= slotLen() * 3).sort((a, b) => b[0] - a[0])[0];
+    return busySegments(last?.[1] || []);
+  }
   // a colour under each 50 Hz segment that was in use in the last odd and the last even slot heard (decoded or not): yellow in the slots we transmit in, blue only in the others
   function drawBusy(g, px) {
-    const now = Math.floor(nowS() / slotLen()), ours = info.pending ? info.pending.parity : txParity;
-    const last = (parity) => [...wfRows].filter(([k, r]) => k % 2 === parity && k < now && now - k <= 8 && r.length >= slotLen() * 3).sort((a, b) => b[0] - a[0])[0]?.[1] || [];
-    const mine = busySegments(last(ours)), other = busySegments(last(1 - ours));
+    const ours = info.pending ? info.pending.parity : txParity;
+    const mine = lastBusy(ours), other = lastBusy(1 - ours);
     for (let s = 0; s < 60; s++) {
       if (!mine[s] && !other[s]) continue;
       g.fillStyle = mine[s] ? "#facc15" : "#60a5fa";
