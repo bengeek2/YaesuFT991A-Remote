@@ -362,7 +362,7 @@ export function createFtx(host, ctx) {
     else {                                                  // a CQ, or two other stations talking: call the sender, message 1 in the other slot, on that station's frequency
       const a = answer(my(), grid4(), m.from, gridOf(m), it.snr, rec.parity);
       qso = { ...a.qso, tOn: new Date(nowS() * 1000) };
-      if (!hold) { txHz = Math.max(200, Math.min(2900, it.f)); pref.set("ftxTx", txHz); }
+      if (!hold) { txHz = Math.max(200, Math.min(2900, it.f)); pref.set("ftxTx", txHz); drawOverlay(); }
       sendTx(a.tx.text, a.tx.parity);
     }
     $("fx-dx").value = m.from;
