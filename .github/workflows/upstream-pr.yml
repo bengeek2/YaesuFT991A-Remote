@@ -1,0 +1,39 @@
+# Opens a pull request in this fork when the original project has new commits. It never merges anything.
+name: upstream-pr
+
+on:
+  schedule:
+    - cron: "17 13 * * *"   # daily, 13:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  open-pr:
+    # only in a fork, never in the original project
+    if: github.repository != 'dev-jmatias/YaesuFT991A-Remote'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      HEAD: dev-jmatias:main
+    steps:
+      - name: Open a pull request for new upstream commits
+        run: |
+          set -euo pipefail
+          ahead=$(gh api "repos/$REPO/compare/main...$HEAD" --jq .ahead_by)
+          if [ "$ahead" -eq 0 ]; then echo "Nothing new upstream."; exit 0; fi
+
+          sha=$(gh api "repos/dev-jmatias/YaesuFT991A-Remote/commits/main" --jq .sha)
+          # An open request follows upstream by itself. A closed one for this same commit was declined: leave it closed.
+          found=$(gh api "repos/$REPO/pulls?state=all&base=main&head=$HEAD&per_page=100" \
+                    --jq "[.[] | select(.state == \"open\" or .head.sha == \"$sha\")] | length")
+          if [ "$found" -ne 0 ]; then echo "A pull request already covers this."; exit 0; fi
+
+          body="The original project has $ahead commit(s) that this fork does not.
+
+          Review before merging, and use **Create a merge commit** (not squash or rebase).
+          If GitHub reports conflicts, resolve them on a local branch instead of in the web page."
+          gh api "repos/$REPO/pulls" -f base=main -f head="$HEAD" -f title="Upstream changes from dev-jmatias" -f body="$body" --jq .html_url
