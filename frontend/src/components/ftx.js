@@ -334,11 +334,9 @@ export function createFtx(host, ctx) {
     if (!r) return;
     if (r.qso !== qso && r.qso) qso = { ...r.qso, tOn: r.qso.tOn || qso?.tOn || new Date(nowS() * 1000) };
     if (r.log) logQso();
-    // while more stations are to be worked, RR73 goes out once: if they did not copy it they send their report again and get it again
-    const once = r.tx && / RR73$/.test(r.tx.text) && (op.autoCq || $("fx-qauto").checked);
     // working in turn, a station repeating itself does not start our repeats over: otherwise one that never copies us holds up everybody behind it
     const again = r.tx && r.tx.text === tries.text && (op.autoCq || $("fx-qauto").checked) && (info.pending?.text === r.tx.text || tries.n >= (info.settings.max_tx_repeats || 6));
-    if (r.tx) { if (!again) sendTx(r.tx.text, r.tx.parity, once ? 1 : r.tx.repeats); }
+    if (r.tx) { if (!again) sendTx(r.tx.text, r.tx.parity, r.tx.repeats); }
     else if (r.halt && txEnabled) { if (op.engaged) op.finished(nowS()); else haltAuto(); }             // the contact is over: the next one, or stop repeating
     paintTop();
   }
