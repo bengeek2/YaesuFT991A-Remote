@@ -943,7 +943,7 @@ html[data-remote] .ftx-wsjt button.ftx-colbtn { height: 28px !important; min-hei
 /* ---- Tablets, portrait and landscape (Jorge, 10 Dec 2026): FT8/FT4, SSTV and CW tidied; the same on wide computers (data-desk2: "tidy up all butons and boxes for all digital modes"), not on narrower computers. ---- */
 /* FT8/FT4: the waterfall (and its Hz scale) right under the frequency row, above the slot bar; the list keys (Clear, Reset QSO,
    QRZ Lookup) the size of "Colours" */
-html[data-remote=tablet]:is(:not([data-desk]), [data-desk2]) .ftx > :is(.ftx-top, .ftx-wfwrap, .ftx-scale) { order: -1; }
+html[data-remote=tablet]:is(:not([data-desk]), [data-desk2]) .ftx > :is(.ftx-top, .ftx-wfwrap, .ftx-marks) { order: -1; }
 html[data-remote=tablet]:is(:not([data-desk]), [data-desk2]) .ftx-wfwrap canvas { height: 84px; }
 @media (orientation: landscape) { html[data-remote=tablet]:is(:not([data-desk]), [data-desk2]) .ftx-wfwrap canvas { height: 64px; } }
 html[data-remote=tablet]:is(:not([data-desk]), [data-desk2]) [data-pane=ftx] .ftx-hb { gap: 6px; }

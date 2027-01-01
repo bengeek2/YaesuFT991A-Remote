@@ -80,8 +80,7 @@ export function createFtx(host, ctx) {
         <div class="ftx-msgs" id="fx-msgs"></div>
     </div>
     <div class="ftx-wfwrap"><canvas id="fx-wf" width="240" height="100" aria-label="Waterfall of the received audio, 0 to 3000 Hz"></canvas><canvas id="fx-ov" aria-hidden="true"></canvas></div>
-    <canvas id="fx-marks" class="ftx-marks" role="img" aria-label="Markers: red is your transmit frequency, green is the station you are working" title="Red: where you transmit. Green: the station you are working or have selected."></canvas>
-    <div class="ftx-scale"><span>0</span><span>500</span><span>1000</span><span>1500</span><span>2000</span><span>2500</span><span>3000 Hz</span></div>
+    <canvas id="fx-marks" class="ftx-marks" role="img" aria-label="Frequency scale, 0 to 3000 Hz, with a red bracket on the station you are working" title="Red: the station you are working or have selected. The orange box is where you transmit."></canvas>
     <div class="row ftx-wfbar">
       <label>TX <input id="fx-txhz" inputmode="numeric" size="5" aria-label="Transmit audio frequency in Hz"> Hz</label>
       <span class="dim helptext">tap a callsign to select it (again to call it), or the waterfall to move TX</span>
@@ -515,17 +514,29 @@ export function createFtx(host, ctx) {
     for (let x = 0; x < w && x < bin.length; x++) { const c = PALETTE[bin.charCodeAt(x)]; img.data[x * 4] = c[0]; img.data[x * 4 + 1] = c[1]; img.data[x * 4 + 2] = c[2]; img.data[x * 4 + 3] = 255; }
     wctx.putImageData(img, 0, 0);
   }
-  // as on WSJT-X's frequency scale: a red bracket where we transmit, a green one on the station in the DX box
+  // the frequency scale, as on WSJT-X: a tick every 50 Hz (one FT8 signal wide; every 100 Hz on a narrow screen), longer every 100 Hz, labelled every 500 Hz, and a red bracket on the station in the DX box
   function drawMarks() {
-    const c = $("fx-marks"), w = c.clientWidth || 600, h = 12;
+    const c = $("fx-marks"), w = c.clientWidth || 600, h = 24;
     if (c.width !== w) c.width = w;
     if (c.height !== h) c.height = h;
-    const g = c.getContext("2d"), bw = Math.max(5, (BW[info.mode] || 50) / 3000 * w);
+    const g = c.getContext("2d"), px = (f) => f / 3000 * w;
     g.clearRect(0, 0, w, h);
-    const post = (f, y, colour) => { const x = Math.round(f / 3000 * w); g.fillStyle = colour; g.fillRect(x, y, bw, 2); g.fillRect(x, y, 2, 7); g.fillRect(x + bw - 2, y, 2, 7); };
+    g.fillStyle = g.strokeStyle = getComputedStyle(c).color;
+    g.font = "11px system-ui, sans-serif"; g.textBaseline = "bottom";
+    const step = w >= 600 ? 50 : 100;
+    for (let f = 0; f <= 3000; f += step) {
+      const x = Math.min(w - 1, Math.round(px(f))), major = f % 500 === 0;
+      g.fillRect(x, 0, 1, major ? 10 : f % 100 === 0 ? 7 : 4);
+      if (!major) continue;
+      const text = f === 3000 ? "3000 Hz" : String(f);
+      g.textAlign = f === 0 ? "left" : f === 3000 ? "right" : "center";
+      g.fillText(text, x, h);
+    }
     const rx = dxHz();
-    if (rx != null) post(rx, 0, "#22c55e");
-    post(txHz, 5, "#ef4444");                               // lower than the green one, so both show on the same frequency
+    if (rx == null) return;
+    const x = Math.round(px(rx)), bw = Math.max(6, px(BW[info.mode] || 50));
+    g.fillStyle = "#ef4444";
+    g.fillRect(x, 0, bw, 3); g.fillRect(x, 0, 2, 10); g.fillRect(x + bw - 2, 0, 2, 10);
   }
   // the audio frequency of the latest decode sent by the DX station, from the last five minutes
   function dxHz() {

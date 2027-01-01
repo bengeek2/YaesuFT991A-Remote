@@ -955,8 +955,7 @@ button.lockbtn.on { background: var(--yellow); color: #1a1100; border-color: tra
 .ftx-wfwrap canvas { display: block; width: 100%; height: 105px; }
 .ftx-wfwrap #fx-ov { position: absolute; inset: 0; pointer-events: none; }
 #fx-wf { image-rendering: pixelated; }
-.ftx-marks { display: block; width: 100%; height: 12px; margin-top: -4px; }
-.ftx-scale { display: flex; justify-content: space-between; font-size: .66rem; color: var(--dim); padding: 0 2px; margin-top: -4px; }
+.ftx-marks { display: block; width: calc(100% - 2px); height: 24px; margin: -6px 1px 0; color: var(--dim); }
 .ftx-wfbar { gap: 6px 12px; align-items: center; }
 .ftx-wfbar input[type=text], .ftx-wfbar input[inputmode] { width: 5em; }
 .ftx-log { max-height: 280px; overflow-y: auto; }
