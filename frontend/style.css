@@ -94,7 +94,8 @@ button.icon { width: 34px; padding: 0; } button.icon.wide { width: auto; padding
 .badge.ok { color: var(--green); border-color: #1f5f4a; } .badge.bad { color: var(--red); border-color: #6b1a30; } .badge.warn { color: var(--yellow); }
 .mockbanner { background: #2a1f08; color: var(--yellow); border: 1px solid #6b4b0a; border-radius: 8px; padding: 3px 10px; font-size: .75rem; margin-bottom: var(--gap); }
 .offline { background: #2a0f1a; color: #ffb3c0; border: 1px solid #6b1a30; border-radius: 8px; padding: 6px 12px; margin-bottom: var(--gap); }
-.is-offline .layout { opacity: .55; pointer-events: none; }
+/* radio offline: its controls are paused, but Settings (Admin, Account, Sign out) stays usable */
+.is-offline .layout > :not([data-pane=settings]) { opacity: .55; pointer-events: none; }
 
 /* ---------- layout: phone first ---------- */
 .layout { display: grid; gap: var(--gap); grid-template-columns: minmax(0, 1fr); padding-bottom: 66px; }

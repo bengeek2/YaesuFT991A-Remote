@@ -32,3 +32,10 @@ def test_every_module_imported_by_the_service_worker_shell_exists():
     sw = (SRC.parent / "sw.js").read_text(encoding="utf-8")
     for rel in re.findall(r'"(/src/[^"]+\.js)"', sw):
         assert (SRC.parent / rel.lstrip("/")).exists(), rel
+
+
+def test_offline_radio_does_not_lock_the_settings_pane():
+    """Admin, Account and Sign out live in the Settings pane inside .layout; an offline radio must not block them."""
+    css = (SRC.parent / "style.css").read_text(encoding="utf-8")
+    assert ".is-offline .layout > :not([data-pane=settings])" in css
+    assert not re.search(r"\.is-offline \.layout\s*\{", css)
