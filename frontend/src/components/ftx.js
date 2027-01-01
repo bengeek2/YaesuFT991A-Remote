@@ -374,6 +374,7 @@ export function createFtx(host, ctx) {
     if (viewer) return false;
     if (!txEnabled) { toast("Transmitting is not enabled: press Enable TX."); return false; }
     if (!can()) { toast("You need control of the radio to transmit."); return false; }
+    if (parity !== txParity) { txParity = parity; pref.set("ftxParity", parity); paintTop(); }   // the TX even/odd box follows the slot we answer in, so CQ and the message buttons use it too
     try {
       const r = await send("ftx_tx", { text, freq: txHz, parity, ...(repeats ? { repeats } : {}) });
       info.error = "";
