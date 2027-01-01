@@ -2,7 +2,7 @@ import { createTxPower } from "./controls.js";
 import { api } from "../api.js";
 import { answer, fmtReport, onDecode, parseMessage, slots, utcDate, utcTime } from "../ftx-qso.js";
 import { el, qrzUrl } from "../util.js";
-import { createOperator, createQueue, ORDERS, suggestFrequency } from "../ftx-auto.js";
+import { createOperator, createQueue, ORDERS, busySegments, suggestFrequency } from "../ftx-auto.js";
 const pref = {                                            // remembered in this browser only
   get: (k, d) => { try { const v = localStorage.getItem("rr." + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
   set: (k, v) => { try { localStorage.setItem("rr." + k, JSON.stringify(v)); } catch { /* storage unavailable */ } },
@@ -80,7 +80,7 @@ export function createFtx(host, ctx) {
         <div class="ftx-msgs" id="fx-msgs"></div>
     </div>
     <div class="ftx-wfwrap"><canvas id="fx-wf" width="240" height="100" aria-label="Waterfall of the received audio, 0 to 3000 Hz"></canvas><canvas id="fx-ov" aria-hidden="true"></canvas></div>
-    <canvas id="fx-marks" class="ftx-marks" role="img" aria-label="Frequency scale, 0 to 3000 Hz, with a red bracket on the station you are working" title="Red: the station you are working or have selected. The orange box is where you transmit."></canvas>
+    <canvas id="fx-marks" class="ftx-marks" role="img" aria-label="Frequency scale, 0 to 3000 Hz, with a red bracket on the station you are working and colours where signals were heard" title="Red: the station you are working or have selected. Yellow: in use in the slots you transmit in. Blue: in use only in the other slots. The orange box is where you transmit."></canvas>
     <div class="row ftx-wfbar">
       <label>TX <input id="fx-txhz" inputmode="numeric" size="5" aria-label="Transmit audio frequency in Hz"> Hz</label>
       <span class="dim helptext">tap a callsign to select it (again to call it), or the waterfall to move TX</span>
@@ -487,6 +487,7 @@ export function createFtx(host, ctx) {
       wfRows.set(idx, []);
       for (const k of wfRows.keys()) if (k < idx - 24) wfRows.delete(k);
       for (const k of txSlots) if (k < idx - 24) txSlots.delete(k);
+      drawMarks();                                       // a new slot: the one before is complete
     }
     wfRows.get(idx).push(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
   }
@@ -516,11 +517,13 @@ export function createFtx(host, ctx) {
   }
   // the frequency scale, as on WSJT-X: a tick every 50 Hz (one FT8 signal wide; every 100 Hz on a narrow screen), longer every 100 Hz, labelled every 500 Hz, and a red bracket on the station in the DX box
   function drawMarks() {
-    const c = $("fx-marks"), w = c.clientWidth || 600, h = 24;
+    const c = $("fx-marks"), w = c.clientWidth || 600, h = 29;
     if (c.width !== w) c.width = w;
     if (c.height !== h) c.height = h;
     const g = c.getContext("2d"), px = (f) => f / 3000 * w;
     g.clearRect(0, 0, w, h);
+    drawBusy(g, px);
+    g.save();
     g.fillStyle = g.strokeStyle = getComputedStyle(c).color;
     g.font = "11px system-ui, sans-serif"; g.textBaseline = "bottom";
     const step = w >= 600 ? 50 : 100;
@@ -532,11 +535,23 @@ export function createFtx(host, ctx) {
       g.textAlign = f === 0 ? "left" : f === 3000 ? "right" : "center";
       g.fillText(text, x, h);
     }
+    g.restore();
     const rx = dxHz();
     if (rx == null) return;
     const x = Math.round(px(rx)), bw = Math.max(6, px(BW[info.mode] || 50));
     g.fillStyle = "#ef4444";
     g.fillRect(x, 0, bw, 3); g.fillRect(x, 0, 2, 10); g.fillRect(x + bw - 2, 0, 2, 10);
+  }
+  // a colour under each 50 Hz segment that was in use in the last odd and the last even slot heard (decoded or not): yellow in the slots we transmit in, blue only in the others
+  function drawBusy(g, px) {
+    const now = Math.floor(nowS() / slotLen()), ours = info.pending ? info.pending.parity : txParity;
+    const last = (parity) => [...wfRows].filter(([k, r]) => k % 2 === parity && k < now && now - k <= 8 && r.length >= slotLen() * 3).sort((a, b) => b[0] - a[0])[0]?.[1] || [];
+    const mine = busySegments(last(ours)), other = busySegments(last(1 - ours));
+    for (let s = 0; s < 60; s++) {
+      if (!mine[s] && !other[s]) continue;
+      g.fillStyle = mine[s] ? "#facc15" : "#60a5fa";
+      g.fillRect(px(s * 50) + 1, 12, Math.max(1, px(50) - 1), 4);
+    }
   }
   // the audio frequency of the latest decode sent by the DX station, from the last five minutes
   function dxHz() {

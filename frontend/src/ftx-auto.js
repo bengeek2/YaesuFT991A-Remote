@@ -120,6 +120,18 @@ export function createOperator(host, queue) {
   return op;
 }
 
+// ------------------------------------------------------------------ what was in use
+// Which 50 Hz segments (60 of them, 0..3000 Hz) carried a signal in one slot's waterfall rows, decoded or not. Each segment takes the loudest of its four columns in every row,
+// averaged over the slot: noise alone comes to about 18 and stays under 24, a signal of -20 dB is about 30.
+export const BUSY_LEVEL = 30;
+export function busySegments(rows) {
+  return Array.from({ length: 60 }, (_, s) => {
+    let sum = 0;
+    for (const r of rows) sum += Math.max(r[4 * s], r[4 * s + 1], r[4 * s + 2], r[4 * s + 3]);
+    return rows.length > 0 && sum / rows.length >= BUSY_LEVEL;
+  });
+}
+
 // ------------------------------------------------------------------ clear frequency
 // rows: recent waterfall rows (Uint8Array of 240 columns, 12.5 Hz each, 0 = noise floor, 6 per dB) heard in slots of OUR transmit parity, grouped per slot: [[row, ...], ...]
 // decodes: audio frequencies of stations decoded in those slots. Returns { f, busy } (busy = the level found in the gap) or null when nothing has been heard yet.
