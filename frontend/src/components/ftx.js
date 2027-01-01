@@ -2,6 +2,7 @@ import { createTxPower } from "./controls.js";
 import { api } from "../api.js";
 import { answer, fmtReport, onDecode, parseMessage, slots, utcDate, utcTime } from "../ftx-qso.js";
 import { el, qrzUrl } from "../util.js";
+import { createOperator, createQueue, ORDERS, suggestFrequency } from "../ftx-auto.js";
 const pref = {                                            // remembered in this browser only
   get: (k, d) => { try { const v = localStorage.getItem("rr." + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
   set: (k, v) => { try { localStorage.setItem("rr." + k, JSON.stringify(v)); } catch { /* storage unavailable */ } },
@@ -33,6 +34,10 @@ export function createFtx(host, ctx) {
   let qso = null, txEnabled = false, txParity = pref.get("ftxParity", 0), txHz = pref.get("ftxTx", 1500), logRows = [], hold = false;
   let hits = [];                                           // the callsign labels on the waterfall that can be tapped
   let selected = null;                                     // the decode row last tapped: the Answer button works on it
+  const wfRows = new Map(), txSlots = new Set();            // waterfall rows heard, per slot number, and the slots we transmitted in (for "Suggest freq")
+  let sug = null;                                           // the suggested transmit frequency, drawn dashed on the waterfall
+  const tries = { text: "", n: 0 };                          // how often the message in hand has actually been transmitted
+  let lastTouch = Date.now(), lastDial = 0, hadControl = false, selfHalt = false;
   const seen = [];                                          // the decodes of the last two slots, for the markers on the waterfall
   const root = el(`<div class="ftx">
     <div class="ftx-top">
@@ -58,11 +63,19 @@ export function createFtx(host, ctx) {
           <button type="button" id="fx-halt" class="danger">Halt TX</button>
           <button type="button" id="fx-answer" class="active" title="Answer the decode you tapped (the same as tapping it twice)">Answer</button>
           <button type="button" id="fx-cq" class="active">Call CQ</button>
+          <button type="button" id="fx-autocq" class="led" title="Call CQ again and again, working whoever answers. After the repeats set in FT settings it listens through an even and an odd slot before calling again.">Auto CQ</button>
           <button type="button" id="fx-reset" title="Stop transmitting, forget the contact in progress and empty both lists and the waterfall">Reset all</button>
           <span id="fx-pwr"></span>
           <label class="ftx-par">TX <select id="fx-par" aria-label="Transmit in even or odd slots"><option value="0">even</option><option value="1">odd</option></select></label>
         </div>
         <div class="ftx-status dim" id="fx-txstat"></div>
+        <div class="ftx-queue">
+          <div class="ftx-qhead"><b id="fx-qn">Queue (0)</b>
+            <label>Order <select id="fx-qorder">${Object.entries(ORDERS).map(([k, t]) => `<option value="${k}">${t}</option>`).join("")}</select></label>
+            <label class="chk" title="When a contact is over, take up the next station in the queue"><input type="checkbox" id="fx-qauto"> Work in turn</label>
+            <label title="Auto CQ switches itself off after this long without a click or a key press: the operator has to be there while the radio transmits.">Auto CQ stops after <input id="fx-automin" type="number" min="1" max="60" step="1"> min</label></div>
+          <div class="ftx-qlist" id="fx-qlist"></div>
+        </div>
         <h3 class="blabel">QSO messages <span class="ftx-hb"><button type="button" class="ftx-clear" id="fx-msgreset" title="Forget the DX station and the contact in progress, stop repeating the message being sent and put the six messages back to the start">Reset QSO</button><button type="button" class="ftx-clear" id="fx-qrz" title="Look the DX station up on QRZ.com (opens a new tab)">QRZ Lookup</button></span></h3>
         <div class="ftx-msgs" id="fx-msgs"></div>
     </div>
@@ -71,6 +84,7 @@ export function createFtx(host, ctx) {
     <div class="row ftx-wfbar">
       <label>TX <input id="fx-txhz" inputmode="numeric" size="5" aria-label="Transmit audio frequency in Hz"> Hz</label>
       <span class="dim helptext">tap a callsign to select it (again to call it), or the waterfall to move TX</span>
+      <button type="button" id="fx-suggest" title="Look for a clear spot among what was heard in the slots you transmit in">Suggest freq</button><button type="button" id="fx-usesug" class="active" hidden></button>
       <button type="button" id="fx-log">Log QSO</button><button type="button" id="fx-erase">Erase</button>
       <label class="ftx-cmt" title="Your own comment for the next contact logged (sent to the log, QRZ and eQSL). Empty = the automatic one: mode, report sent and received, e.g. FT8 Sent: +06 Rcvd: +01.">Comment <input id="fx-comment" maxlength="80" size="26" placeholder="auto: FT8 Sent: +06 Rcvd: +01" autocomplete="off"></label>
       <label class="chk"><input type="checkbox" id="fx-hold"> Hold TX frequency</label>
@@ -149,6 +163,53 @@ export function createFtx(host, ctx) {
   const slotLen = () => (info.mode === "FT4" ? 7.5 : 15);
   const nowS = () => (Date.now() + skew) / 1000;
   const can = () => !viewer;                                   // control is always on: the server hands it to the page that acts
+  const control = () => !viewer && S.lease.holder?.conn === S.conn;
+
+  // ------------------------------------------------------------------ queue and Auto CQ
+  const queue = createQueue(() => grid4());
+  const autoMs = () => pref.get("ftxAutoMin", 10) * 60000;
+  const attended = () => Date.now() - lastTouch < autoMs();
+  function haltAuto() { if (info.pending) { selfHalt = true; send("ftx_halt").catch(() => {}); } }
+  function stopAuto(why) {                                  // something changed under an Auto CQ: stop transmitting and say why
+    if (!op.autoCq) return;
+    op.stop(); txEnabled = false; haltAuto(); toast("Auto CQ off: " + why); paintTop();
+  }
+  const op = createOperator({
+    slotLen: () => slotLen(),
+    canRun: () => control() && txEnabled && !!info.on && !!my(),
+    autoNext: () => qso?.stage === "cq" || ($("fx-qauto").checked && attended()),
+    order: () => $("fx-qorder").value,
+    pendingActive: () => !!info.pending,
+    work(e) {
+      qso = null;
+      const r = onDecode(null, e, my(), grid4());
+      if (queue.wasWorked(e.call, nowS()) && r.qso) { r.qso.logged = true; r.log = false; }        // they missed our RR73: send it again, do not log twice
+      $("fx-dx").value = e.call;
+      follow(r);
+    },
+    callCq() { qso = { stage: "cq" }; sendTx(`CQ ${my()} ${grid4()}`.trim(), txParity); paintTop(); },
+    idle: () => haltAuto(),
+  }, queue);
+  function paintQueue() {
+    const t = nowS(), list = queue.sorted($("fx-qorder").value);
+    const label = (e) => `${e.call}  ${e.snr >= 0 ? "+" : ""}${e.snr} dB${e.km == null ? "" : ` · ${Math.round(e.km / 1.609344)} mi`}`;
+    const box = $("fx-qlist"), sig = list.map(label).join("|");
+    if (box.dataset.sig !== sig) {                          // only on a change: a page that redraws all the time keeps browser extensions busy
+      box.dataset.sig = sig;
+      $("fx-qn").textContent = `Queue (${list.length})`;
+      box.replaceChildren(...list.map((e) => {
+        const r = el(`<span class="ftx-qitem"><button type="button" title="Work this station now">${esc(label(e))}</button><button type="button" aria-label="Remove ${esc(e.call)} from the queue">×</button></span>`);
+        const [go, x] = r.querySelectorAll("button");
+        go.disabled = viewer;
+        go.onclick = () => { if (!my()) return; txEnabled = true; op.take(e.call, nowS()); paintQueue(); };
+        x.onclick = () => { queue.remove(e.call); paintQueue(); };
+        return r;
+      }));
+    }
+    const a = $("fx-autocq");
+    if (a.classList.contains("active") !== op.autoCq) a.classList.toggle("active", op.autoCq);
+    return t;
+  }
 
   // ------------------------------------------------------------------ top bar
   let pwr = null;
@@ -194,6 +255,20 @@ export function createFtx(host, ctx) {
     $("fx-bar").style.width = (into / L * 100).toFixed(1) + "%";
     $("fx-sec").textContent = String(Math.floor(into));
     const tx = !!S.state.ptt_owner && info.transmitting;
+    if (op.autoCq) {
+      if (control()) hadControl = true;
+      else if (hadControl) stopAuto("another device has control of the radio");
+      if (!attended()) {                                    // let a contact under way finish, call no more
+        op.setAutoCq(false); toast("Auto CQ off: no click or key press for " + pref.get("ftxAutoMin", 10) + " minutes.");
+        if (!op.engaged) { txEnabled = false; haltAuto(); }
+        paintTop();
+      } else if (!info.on) stopAuto("FT8/FT4 was switched off");
+    }
+    const dial = S.state.frequency || 0;
+    if (lastDial && dial && Math.abs(dial - lastDial) > 100) { stopAuto("the frequency changed"); queue.clear(); wfRows.clear(); }
+    if (dial) lastDial = dial;
+    if (control()) op.tick(t);
+    queue.prune(t); paintQueue();
     paintPending(t);
     $("fx-utc").textContent = new Date(t * 1000).toISOString().slice(11, 19);
     $("fx-slotname").textContent = !info.on ? "idle" : tx ? "TX" : (idx % 2 ? "ODD" : "EVEN") + " slot";
@@ -240,18 +315,30 @@ export function createFtx(host, ctx) {
       const m = parseMessage(it.text);
       if (!my() || !(m.to === my())) continue;
       addDirected(rowOf(it, rec));
-      // The contact logic (the answers, the log) runs ONLY in the page that has control of the radio: a second page open on the same station (a phone and a computer) must not answer
-      // or log the same contact again.
-      if (!viewer && S.lease.holder?.conn === S.conn) follow(onDecode(qso, { text: it.text, snr: it.snr, parity: rec.parity }, my(), grid4()));
     }
+    // The contact logic (the answers, the log, the queue) runs ONLY in the page that has control of the radio: a second page open on the same station (a phone and a computer) must
+    // not answer or log the same contact again.
+    if (!control() || !my()) return;
+    const t = nowS();
+    op.heard(rec.items, rec.parity, my(), t);
+    for (const it of rec.items) {
+      const m = parseMessage(it.text);
+      if (m.to === my() && m.from === op.engaged) follow(onDecode(qso, { text: it.text, snr: it.snr, parity: rec.parity }, my(), grid4()));
+    }
+    op.kick(t);
+    paintQueue();
   }
   // what the QSO logic decided: update the state, send the next message, log the contact
   function follow(r) {
     if (!r) return;
     if (r.qso !== qso && r.qso) qso = { ...r.qso, tOn: r.qso.tOn || qso?.tOn || new Date(nowS() * 1000) };
     if (r.log) logQso();
-    if (r.tx) sendTx(r.tx.text, r.tx.parity, r.tx.repeats);
-    else if (r.halt && txEnabled) send("ftx_halt").catch(() => {});                  // the contact is over: stop repeating the last message
+    // while more stations are to be worked, RR73 goes out once: if they did not copy it they send their report again and get it again
+    const once = r.tx && / RR73$/.test(r.tx.text) && (op.autoCq || $("fx-qauto").checked);
+    // working in turn, a station repeating itself does not start our repeats over: otherwise one that never copies us holds up everybody behind it
+    const again = r.tx && r.tx.text === tries.text && (op.autoCq || $("fx-qauto").checked) && (info.pending?.text === r.tx.text || tries.n >= (info.settings.max_tx_repeats || 6));
+    if (r.tx) { if (!again) sendTx(r.tx.text, r.tx.parity, once ? 1 : r.tx.repeats); }
+    else if (r.halt && txEnabled) { if (op.engaged) op.finished(nowS()); else haltAuto(); }             // the contact is over: the next one, or stop repeating
     paintTop();
   }
   const gridOf = (m) => (m.kind === "cq" ? m.grid : m.kind === "grid" ? m.payload.toUpperCase() : "");
@@ -260,7 +347,7 @@ export function createFtx(host, ctx) {
     const m = parseMessage(it.text);
     if (!m.from || m.from === my()) return;
     $("fx-dx").value = m.from;
-    if (qso && qso.dx !== m.from && ["tx2", "tx3", "tx4"].includes(qso.stage)) return;
+    if (qso && qso.dx !== m.from && (["tx2", "tx3", "tx4"].includes(qso.stage) || op.engaged)) return;
     qso = { dx: m.from, dxGrid: gridOf(m), rstSent: fmtReport(it.snr), rstRcvd: "", stage: "tx1", logged: false, tOn: qso?.dx === m.from && qso.tOn ? qso.tOn : new Date(nowS() * 1000) };
     paintTop();
   }
@@ -271,7 +358,7 @@ export function createFtx(host, ctx) {
     if (!can()) return toast("This account can only listen.");
     if (!m.from || m.from === my()) return toast("There is no other station in that message.");
     txEnabled = true;                                      // answering a station is asking to transmit (as in WSJT-X): Enable TX switches on by itself
-    if (m.to === my()) follow(onDecode(qso, { text: it.text, snr: it.snr, parity: rec.parity }, my(), grid4()));
+    if (m.to === my()) follow(onDecode(qso?.dx === m.from ? qso : null, { text: it.text, snr: it.snr, parity: rec.parity }, my(), grid4()));
     else {                                                  // a CQ, or two other stations talking: call the sender, message 1 in the other slot, on that station's frequency
       const a = answer(my(), grid4(), m.from, gridOf(m), it.snr, rec.parity);
       qso = { ...a.qso, tOn: new Date(nowS() * 1000) };
@@ -290,8 +377,9 @@ export function createFtx(host, ctx) {
     try {
       const r = await send("ftx_tx", { text, freq: txHz, parity, ...(repeats ? { repeats } : {}) });
       info.error = "";
+      op.sent(text);
       return r;
-    } catch (e) { info.error = "Not sent: " + e.message; paintPending(); toast(e.message); return false; }
+    } catch (e) { info.error = "Not sent: " + e.message; paintPending(); toast(e.message); stopAuto("a message could not be sent"); return false; }
   }
   function paintMsgs() {
     const box = $("fx-msgs"), list = slots(my() || "NOCALL", grid4() || "AA00", qso);
@@ -323,7 +411,7 @@ export function createFtx(host, ctx) {
   function paintPending(t = nowS()) {
     markMsgs();
     const p = info.pending, el_ = $("fx-txstat");
-    if (!p) { el_.textContent = info.error || ""; return; }
+    if (!p) { el_.textContent = op.resumeAt > t ? `Auto CQ: listening before the next call, ${Math.ceil(op.resumeAt - t)} s` : info.error || ""; return; }
     // a message goes out in the next slot of its parity: up to two slots away (30 s for FT8), so say when
     const L = slotLen(), idx = Math.floor(t / L), into = t - idx * L;
     let c = idx; while (c % 2 !== p.parity || (c === idx && into > 0.9)) c++;
@@ -342,6 +430,7 @@ export function createFtx(host, ctx) {
     const cmt = $("fx-comment").value.trim();
     if (cmt) q.comment = cmt;                               // a custom comment replaces the automatic one
     qso = { ...qso, logged: true };
+    queue.markWorked(q.call, nowS());
     try { await api("/api/ftx/log", "POST", { ...q, conn: S.conn }); addDirected(el(`<div class="ftx-row logged"><span class="t">✓ LOGGED ${esc(q.call)}  ${esc(q.mode)}</span></div>`)); $("fx-comment").value = ""; loadWorked(); }
     catch (e) { toast("Could not log it: " + e.message); qso = { ...qso, logged: false }; }
     logging = false;
@@ -372,8 +461,34 @@ export function createFtx(host, ctx) {
   // ------------------------------------------------------------------ waterfall
   const wf = $("fx-wf"), wctx = wf.getContext("2d"), ov = $("fx-ov");
   wctx.fillStyle = "#000018"; wctx.fillRect(0, 0, wf.width, wf.height);
+  function keepRow(bin) {
+    const idx = Math.floor((nowS() - 0.15) / slotLen());
+    if (info.transmitting || txSlots.has(idx)) return;
+    if (!wfRows.has(idx)) {
+      wfRows.set(idx, []);
+      for (const k of wfRows.keys()) if (k < idx - 24) wfRows.delete(k);
+      for (const k of txSlots) if (k < idx - 24) txSlots.delete(k);
+    }
+    wfRows.get(idx).push(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+  }
+  function suggest() {
+    const L = slotLen(), parity = info.pending ? info.pending.parity : txParity, now = nowS();
+    const rows = [...wfRows].filter(([k, r]) => k % 2 === parity && r.length >= L * 3).sort((a, b) => b[0] - a[0]).slice(0, 4).map(([, r]) => r);
+    const dial = S.state.frequency || 0;
+    const decodes = info.history.filter((r) => r.mode === info.mode && r.parity === parity && now - r.t0 < 120 && Math.abs((r.hz || dial) - dial) < 100).flatMap((r) => r.items.map((i) => i.f));
+    const found = suggestFrequency(rows, decodes, BW[info.mode] || 50, txHz);
+    const side = parity ? "odd" : "even";
+    if (!found) return toast(`Nothing heard in ${side} slots yet: listen through one or two of them first.`);
+    sug = found.f;
+    const b = $("fx-usesug"); b.hidden = false; b.textContent = `Use ${sug} Hz`;
+    toast(`${sug} Hz looks ${found.busy < 40 ? "clear" : "the least busy, though not empty,"} in ${side} slots (${rows.length} heard).`);
+    drawOverlay();
+  }
+  $("fx-suggest").onclick = suggest;
+  $("fx-usesug").onclick = () => { if (sug == null) return; const f = sug; sug = null; $("fx-usesug").hidden = true; setTxHz(f); };
   function drawRow(b64) {
     let bin; try { bin = atob(b64); } catch { return; }
+    keepRow(bin);
     const w = wf.width;
     wctx.drawImage(wf, 0, 0, w, wf.height - 1, 0, 1, w, wf.height - 1);
     const img = wctx.createImageData(w, 1);
@@ -390,6 +505,7 @@ export function createFtx(host, ctx) {
     const bw = Math.max(3, px(BW[info.mode] || 50));
     g.fillStyle = "rgba(251,146,60,.30)"; g.strokeStyle = "#fb923c"; g.lineWidth = 1;
     g.fillRect(px(txHz), 0, bw, h); g.strokeRect(px(txHz) + .5, .5, bw, h - 1);
+    if (sug != null) { g.setLineDash([4, 3]); g.strokeStyle = "#a3e635"; g.strokeRect(px(sug) + .5, .5, bw, h - 1); g.setLineDash([]); }
     // the callsigns heard in the last two slots: a label on a dark plate, each on the first line where it does not cover another (the lines are 15 px apart)
     const size = w < 520 ? 11 : 12;
     g.font = `700 ${size}px system-ui, sans-serif`; g.textBaseline = "middle";
@@ -510,8 +626,25 @@ export function createFtx(host, ctx) {
       }
     } catch (e) { toast(e.message); }
   };
-  $("fx-enable").onclick = () => { txEnabled = !txEnabled; if (!txEnabled) send("ftx_halt"); paintTop(); };
-  $("fx-halt").onclick = () => { txEnabled = false; if (qso) qso = { ...qso, stage: "" }; send("ftx_halt"); paintTop(); };
+  $("fx-enable").onclick = () => { txEnabled = !txEnabled; if (!txEnabled) { op.stop(); send("ftx_halt"); } paintTop(); };
+  $("fx-halt").onclick = () => { txEnabled = false; op.stop(); tries.text = ""; if (qso) qso = { ...qso, stage: "" }; send("ftx_halt"); paintTop(); };
+  $("fx-autocq").onclick = async () => {
+    if (op.autoCq) { op.setAutoCq(false); if (!op.engaged) { txEnabled = false; haltAuto(); } paintTop(); return paintQueue(); }
+    if (!my()) return toast("Set your callsign first (FT settings).");
+    if (!can()) return toast("This account can only listen.");
+    txEnabled = true; lastTouch = Date.now(); hadControl = false;
+    if (!info.on) await setOn(true, info.mode);
+    op.setAutoCq(true);
+    if (!op.engaged) { qso = { stage: "cq" }; sendTx(`CQ ${my()} ${grid4()}`.trim(), txParity); }
+    paintTop(); paintQueue();
+  };
+  for (const ev of ["pointerdown", "keydown"]) root.addEventListener(ev, () => { lastTouch = Date.now(); }, { signal, capture: true });
+  $("fx-qorder").value = pref.get("ftxOrder", "first");
+  $("fx-qorder").onchange = (e) => { pref.set("ftxOrder", e.target.value); paintQueue(); };
+  $("fx-qauto").checked = pref.get("ftxQueue", true);
+  $("fx-qauto").onchange = (e) => pref.set("ftxQueue", e.target.checked);
+  $("fx-automin").value = pref.get("ftxAutoMin", 10);
+  $("fx-automin").onchange = (e) => { const n = Math.max(1, Math.min(60, Math.round(+e.target.value) || 10)); pref.set("ftxAutoMin", n); e.target.value = n; };
   $("fx-answer").onclick = () => { if (!selected) return toast("Tap a station in All decodes first."); act(selected.it, selected.rec); };
   $("fx-cq").onclick = async () => {
     if (!my()) return toast("Set your callsign first (FT settings).");
@@ -528,7 +661,7 @@ export function createFtx(host, ctx) {
     paintTop();
   };
   $("fx-log").onclick = () => { if (!qso?.dx) return toast("Type the DX callsign first."); qso = { ...qso, logged: false }; logQso(); };
-  $("fx-erase").onclick = () => { qso = null; $("fx-dx").value = ""; $("fx-comment").value = ""; paintTop(); };
+  $("fx-erase").onclick = () => { op.stop(); qso = null; $("fx-dx").value = ""; $("fx-comment").value = ""; paintTop(); };
   // Clear empties a list (and, for All decodes, stays empty after a reload: only decodes newer than the press come back). Reset is all of it at once plus a halt.
   const clearAll = () => { $("fx-all").replaceChildren(); seen.length = 0; pref.set("ftxClearedAt", nowS()); drawOverlay(); };
   const clearDir = () => $("fx-dir").replaceChildren();
@@ -536,14 +669,14 @@ export function createFtx(host, ctx) {
   $("fx-clr-all").onclick = clearAll;
   $("fx-clr-dir").onclick = clearDir;
   $("fx-reset").onclick = () => {
-    txEnabled = false; qso = null; $("fx-dx").value = ""; $("fx-comment").value = "";
+    txEnabled = false; op.stop(); queue.clear(); paintQueue(); qso = null; $("fx-dx").value = ""; $("fx-comment").value = "";
     send("ftx_halt").catch(() => {});
     clearAll(); clearDir(); clearWf(); paintTop();
   };
   const dxCall = () => (document.activeElement === $("fx-dx") ? $("fx-dx").value : (qso?.dx || $("fx-dx").value)).trim();
   $("fx-qrz").onclick = () => { const u = qrzUrl(dxCall()); if (u) window.open(u, "_blank", "noopener,noreferrer"); else toast("Select a station first (tap it in All decodes), or type the DX callsign."); };
   $("fx-msgreset").onclick = () => {                       // back to the start: no DX station, no contact, nothing being repeated, the messages as they are before a station is chosen
-    qso = null; selected = null; $("fx-dx").value = ""; $("fx-comment").value = "";
+    op.stop(); qso = null; selected = null; $("fx-dx").value = ""; $("fx-comment").value = "";
     for (const x of root.querySelectorAll(".ftx-row.sel")) x.classList.remove("sel");
     send("ftx_halt").catch(() => {});
     $("fx-msgs").dataset.sig = ""; paintMsgs(); paintTop();
@@ -587,9 +720,17 @@ export function createFtx(host, ctx) {
   function onEvent(m) {
     if (m.k === "dec") { if (m.mode === info.mode) { info.history.push(m); onDecodes(m); noteDt(m); } }
     else if (m.k === "wf") drawRow(m.r);
-    else if (m.k === "state") { info.on = m.on; info.mode = m.mode; paintTop(); }
-    else if (m.k === "pending") { info.pending = m.pending; if (m.why && !m.pending) { info.error = m.why; toast("FT8/FT4: " + m.why); } else info.error = ""; paintPending(); }
-    else if (m.k === "tx") { info.transmitting = true; addDirected(rowOf({ f: m.f, snr: 0, dt: 0, text: m.text, c: m.c }, { parity: m.parity }, true)); }
+    else if (m.k === "state") { if (m.mode !== info.mode) { stopAuto("the mode changed"); queue.clear(); wfRows.clear(); txSlots.clear(); } info.on = m.on; info.mode = m.mode; paintTop(); }
+    else if (m.k === "pending") {
+      info.pending = m.pending; info.error = "";
+      if (m.why && !m.pending) {
+        if (m.why === "repeated the most times allowed" && (op.engaged || op.autoCq)) { if (control()) op.exhausted(nowS()); }
+        else if (selfHalt && m.why === "halted by the operator") selfHalt = false;
+        else { op.stop(); info.error = m.why; toast("FT8/FT4: " + m.why); }                          // halted or refused by someone else: no more automatic calls
+      }
+      paintPending();
+    }
+    else if (m.k === "tx") { info.transmitting = true; tries.n = m.text === tries.text ? tries.n + 1 : 1; tries.text = m.text; txSlots.add(Math.round(m.t0 / slotLen())); addDirected(rowOf({ f: m.f, snr: 0, dt: 0, text: m.text, c: m.c }, { parity: m.parity }, true)); }
     else if (m.k === "txdone") { info.transmitting = false; }
     else if (m.k === "settings") { info.settings = m.settings; paintSettings(); paintTop(); }
     else if (m.k === "clock") { info.clock = { ok: m.ok, offset_ms: m.offset_ms, source: m.source }; paintClock(); }

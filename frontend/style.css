@@ -938,6 +938,14 @@ button.lockbtn.on { background: var(--yellow); color: #1a1100; border-color: tra
 .ftx-ctl input { width: 9em; text-transform: uppercase; }
 .ftx-ctl label { display: inline-flex; align-items: center; gap: 4px; color: var(--dim); }
 .ftx-status { min-height: 1.2em; font-size: .8rem; }
+.ftx-queue { display: grid; gap: 4px; font-size: .8rem; }
+.ftx-qhead { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.ftx-qhead label { display: inline-flex; align-items: center; gap: 4px; color: var(--dim); }
+.ftx-qhead input[type=number] { width: 4.5em; }
+.ftx-qlist { display: flex; flex-wrap: wrap; gap: 6px; }
+.ftx-qlist:empty { display: none; }
+.ftx-qitem { display: inline-flex; gap: 2px; }
+.ftx-qitem button { white-space: pre; }
 .ftx-msgs { display: grid; gap: 3px; }
 .ftx-msg { display: grid; grid-template-columns: 1.4em minmax(0, 1fr) auto; gap: 6px; align-items: center; }
 .ftx-msg .n { color: var(--dim); text-align: right; }
