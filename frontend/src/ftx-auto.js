@@ -122,8 +122,8 @@ export function createOperator(host, queue) {
 
 // ------------------------------------------------------------------ what was in use
 // Which 50 Hz segments (60 of them, 0..3000 Hz) carried a signal in one slot's waterfall rows, decoded or not. Each segment takes the loudest of its four columns in every row,
-// averaged over the slot: noise alone comes to about 18 and stays under 24, a signal of -18 dB is about 37. (30 gave false alarms on the air.)
-export const BUSY_LEVEL = 36;
+// averaged over the slot: noise alone comes to about 18 and stays under 24, a signal of -19 dB is about 33. (30 gave false alarms on the air.)
+export const BUSY_LEVEL = 33;
 export function busySegments(rows) {
   return Array.from({ length: 60 }, (_, s) => {
     let sum = 0;
@@ -146,15 +146,16 @@ export function suggestFrequency(slotRows, decodes, width, mine = [], other = []
     }
   }
   for (const f of decodes) for (let c = Math.max(0, Math.floor((f - 5) / COL)); c <= Math.min(239, Math.floor((f + width + 5) / COL)); c++) level[c] = Math.max(level[c], 128);
-  const GUARD = 25, LOW = 200, QUIET = 30, BLUE_HZ = 500;          // QUIET: a gap at or under this level is open; among open gaps the lowest wins
+  const GUARD = 25, LOW = 200, QUIET = 30, HIGH_HZ = 2400;          // QUIET: a gap at or under this level is open; among open gaps the lowest wins
   let best = null;
   for (let f = LOW; f <= 2700 - width; f += 10) {
     let peak = 0, sum = 0, n = 0;
     for (let c = Math.floor((f - GUARD) / COL); c <= Math.floor((f + width + GUARD) / COL); c++) { peak = Math.max(peak, level[c]); sum += level[c]; n++; }
-    // Low first, then clear before blue: among open gaps the lowest, where one in use in the other slots counts as BLUE_HZ higher than it is.
+    // Below HIGH_HZ first: the lowest clear gap, else the lowest blue one (in use only in the other slots). Above it only when there is neither, clear before blue again.
     // With nothing open: the quietest, still leaning low (1000 Hz higher counts as 10 levels, under 2 dB, busier).
     const used = (segments) => { for (let k = Math.floor(f / 50); k <= Math.floor((f + width - 1) / 50); k++) if (segments[k]) return true; return false; };
-    const score = peak <= QUIET && !used(mine) ? f + (used(other) ? BLUE_HZ : 0) : 1e6 + peak + sum / n + (f - LOW) / 100;
+    const tier = (f + width > HIGH_HZ ? 2 : 0) + (used(other) ? 1 : 0);
+    const score = peak <= QUIET && !used(mine) ? tier * 1e4 + f : 1e6 + peak + sum / n + (f - LOW) / 100;
     if (!best || score < best.score) best = { f, busy: Math.round(peak), score };
   }
   return { f: best.f, busy: best.busy };

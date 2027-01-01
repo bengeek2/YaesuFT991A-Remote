@@ -63,7 +63,7 @@ export function createFtx(host, ctx) {
           <button type="button" id="fx-halt" class="danger">Halt TX</button>
           <button type="button" id="fx-answer" class="active" title="Answer the decode you tapped (the same as tapping it twice)">Answer</button>
           <button type="button" id="fx-cq" class="active">Call CQ</button>
-          <button type="button" id="fx-autocq" class="led" title="Call CQ again and again, working whoever answers. After the repeats set in FT settings it listens through an even and an odd slot, then moves to an open spot (unless Hold TX frequency is ticked) and calls again.">Auto CQ</button>
+          <button type="button" id="fx-autocq" class="led" title="Call CQ again and again, working whoever answers. After the repeats set in FT settings it listens through an even and an odd slot, then moves to an open spot (if "Move after break" is ticked) and calls again.">Auto CQ</button>
           <button type="button" id="fx-reset" title="Stop transmitting, forget the contact in progress and empty both lists and the waterfall">Reset all</button>
           <span id="fx-pwr"></span>
           <label class="ftx-par">TX <select id="fx-par" aria-label="Transmit in even or odd slots"><option value="0">even</option><option value="1">odd</option></select></label>
@@ -74,6 +74,7 @@ export function createFtx(host, ctx) {
             <label>Order <select id="fx-qorder">${Object.entries(ORDERS).map(([k, t]) => `<option value="${k}">${t}</option>`).join("")}</select></label>
             <label class="chk" title="When a contact is over, take up the next station in the queue"><input type="checkbox" id="fx-qauto"> Work in turn</label>
             <label title="Auto CQ switches itself off after this long without a click or a key press: the operator has to be there while the radio transmits.">Auto CQ stops after <input id="fx-automin" type="number" min="1" max="60" step="1"> min</label></div>
+            <label class="chk" title="After its listening break, Auto CQ moves your TX frequency to an open spot before calling again. Separate from Hold TX frequency."><input type="checkbox" id="fx-qmove"> Move after break</label>
           <div class="ftx-qlist" id="fx-qlist"></div>
         </div>
         <h3 class="blabel">QSO messages <span class="ftx-hb"><button type="button" class="ftx-clear" id="fx-msgreset" title="Forget the DX station and the contact in progress, stop repeating the message being sent and put the six messages back to the start">Reset QSO</button><button type="button" class="ftx-clear" id="fx-qrz" title="Look the DX station up on QRZ.com (opens a new tab)">QRZ Lookup</button></span></h3>
@@ -500,9 +501,9 @@ export function createFtx(host, ctx) {
     toast(`${sug} Hz looks ${found.busy < 40 ? "clear" : "the least busy, though not empty,"} in ${side} slots (${heard} heard).`);
     drawOverlay();
   }
-  // after Auto CQ's listening break: move to an open spot before calling again, unless the TX frequency is held
+  // after Auto CQ's listening break: move to an open spot before calling again (its own tick box, whatever "Hold TX frequency" says)
   function moveToClear() {
-    const f = hold ? null : findClear(txParity).found?.f;
+    const f = $("fx-qmove").checked ? findClear(txParity).found?.f : null;
     if (f == null || f === txHz) return;
     txHz = f; pref.set("ftxTx", txHz); $("fx-txhz").value = txHz; drawOverlay();
   }
@@ -726,6 +727,8 @@ export function createFtx(host, ctx) {
   for (const ev of ["pointerdown", "keydown"]) root.addEventListener(ev, () => { lastTouch = Date.now(); }, { signal, capture: true });
   $("fx-qorder").value = pref.get("ftxOrder", "first");
   $("fx-qorder").onchange = (e) => { pref.set("ftxOrder", e.target.value); paintQueue(); };
+  $("fx-qmove").checked = pref.get("ftxMove", true);
+  $("fx-qmove").onchange = (e) => pref.set("ftxMove", e.target.checked);
   $("fx-qauto").checked = pref.get("ftxQueue", true);
   $("fx-qauto").onchange = (e) => pref.set("ftxQueue", e.target.checked);
   $("fx-automin").value = pref.get("ftxAutoMin", 10);
