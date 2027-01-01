@@ -1,6 +1,7 @@
 """FT8/FT4 over HTTP and WebSocket: state, settings, the contact log and its ADIF export, the upload endpoint, and that no secret ever leaves the Pi."""
 import json
 
+from radio_remote import admin, config
 from test_phase8 import PW, add_user, admin_user, close_all, login_as, make_app  # noqa: F401
 
 import pytest
@@ -83,6 +84,16 @@ async def test_secrets_are_masked_kept_on_save_and_left_out_of_the_backup(make_a
     assert (await r.json())["q"]["station_callsign"] == "CT1XYZ"                                    # the station callsign comes from the settings
     st = await (await client.get("/api/ftx")).json()
     assert st["upload"]["qrz"] is True and st["upload"]["eqsl"] is True and st["upload"]["clublog"] is False and st["settings"]["callsign"] == "CT1XYZ"
+    await close_all(root)
+
+
+async def test_every_ft8_setting_can_be_saved_from_the_web_page(make_app):      # no codec needed, so this also runs where libftx is missing
+    client = await make_app()
+    root = await admin_user(client)
+    assert set(config.DEFAULTS["ftx"]) <= admin.EDITABLE["ftx"]
+    r = await client.put("/api/config", json={"ftx": {"fake_it": True}}, headers=root.h)
+    assert r.status == 200, await r.text()
+    assert (await (await client.get("/api/config")).json())["config"]["ftx"]["fake_it"] is True
     await close_all(root)
 
 
