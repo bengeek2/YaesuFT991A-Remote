@@ -76,6 +76,13 @@ def clock_info() -> dict:
     return out
 
 
+def waterfall_columns(power: np.ndarray) -> np.ndarray:
+    """WF_COLS columns of 12.5 Hz from 0 to 3000 Hz, each the loudest FFT bin that falls inside it. The page draws column i at i * 12.5 Hz,
+    so the edges are found by frequency: splitting the bins into equal counts drew signals up to 170 Hz too low."""
+    edges = np.ceil(np.arange(WF_COLS + 1) * (3000 / WF_COLS) / (ftx.DECODE_RATE / 2048)).astype(int)
+    return np.maximum.reduceat(power[:edges[-1]], edges[:-1])
+
+
 class Pending:
     def __init__(self, conn: str, text: str, canon: str, f0: float, parity: int, repeats: int):
         self.conn, self.text, self.canon, self.f0, self.parity, self.repeats = conn, text, canon, f0, parity, repeats
@@ -193,8 +200,7 @@ class FtxEngine:
             self._wf_buf = self._wf_buf[WF_EVERY:]
             win = np.concatenate([np.zeros(max(0, 2048 - len(seg)), dtype=np.float32), seg[-2048:]]) * self._wf_win
             p = np.abs(np.fft.rfft(win)) ** 2
-            p = p[:int(3000 / (ftx.DECODE_RATE / 2048)) + 1]                       # 0..3000 Hz (513 bins of 5.86 Hz)
-            cols = np.array([c.max() for c in np.array_split(p, WF_COLS)])          # 240 columns of 12.5 Hz, the loudest bin of each
+            cols = waterfall_columns(p)
             db = 10 * np.log10(cols + 1e-12)
             floor = float(np.median(db))
             row = np.clip((db - floor) * 6.0, 0, 255).astype(np.uint8)
