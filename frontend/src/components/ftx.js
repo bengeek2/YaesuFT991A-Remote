@@ -28,6 +28,7 @@ export function createFtx(host, ctx) {
   const { S, send, toast, signal } = ctx;
   const admin = S.user.role === "admin", viewer = S.user.role === "viewer";
   let info = { available: false, on: false, mode: "FT8", bands: { FT8: [], FT4: [] }, settings: {}, history: [], slot: 15, upload: {} };
+  let loaded = false;                 // until the Pi has answered, nothing is known about what is installed
   let skew = 0;                                             // server clock minus this device's clock, ms
   let qso = null, txEnabled = false, txParity = pref.get("ftxParity", 0), txHz = pref.get("ftxTx", 1500), logRows = [], hold = false;
   let hits = [];                                           // the callsign labels on the waterfall that can be tapped
@@ -175,7 +176,8 @@ export function createFtx(host, ctx) {
     sel.value = near ? String(near.hz) : "";
     for (const b of root.querySelectorAll(".ftx-ctl button:not(#fx-reset), .ftx-wfbar button, #fx-onoff, [data-fm], #fx-band, .ftx-msg button")) b.disabled = viewer || !can();      // every command needs the control of the radio
     $("fx-notice").hidden = true;
-    if (!info.available) { $("fx-notice").hidden = false; $("fx-notice").textContent = "FT8/FT4 is not available: " + (info.reason || "the library is not installed") + "."; }
+    if (!loaded) { $("fx-notice").hidden = false; $("fx-notice").textContent = "Waiting for FT8/FT4 status from the Pi..."; }
+    else if (!info.available) { $("fx-notice").hidden = false; $("fx-notice").textContent = "FT8/FT4 is not available: " + (info.reason || "the library is not installed") + "."; }
     else if (!my()) { $("fx-notice").hidden = false; $("fx-notice").textContent = "Set your callsign and grid square in the FT settings below (an administrator can) before transmitting."; }
     else if (info.on && s.mode && s.mode !== dataMode() && s.mode !== "USB") { $("fx-notice").hidden = false; $("fx-notice").textContent = `The radio is in ${s.mode}: FT8/FT4 needs ${dataMode()} (pick a band above to set it).`; }
     $("fx-txhz").value = document.activeElement === $("fx-txhz") ? $("fx-txhz").value : Math.round(txHz);
@@ -634,6 +636,7 @@ export function createFtx(host, ctx) {
   async function load() {
     try {
       info = await api("/api/ftx");
+      loaded = true;
       skew = info.now * 1000 - Date.now();
       if (rich) await loadWorked();
       $("fx-all").replaceChildren(); seen.length = 0;
@@ -641,7 +644,10 @@ export function createFtx(host, ctx) {
       for (const rec of info.history.filter((r) => r.mode === info.mode && r.t0 > clearedAt)) addSlot(rec);
       dtSeen.length = 0; for (const rec of info.history.filter((r) => r.mode === info.mode).slice(-6)) noteDt(rec);
       paintSettings(); paintTop(); paintPending(); paintClock(); loadLog(); loadUp();
-    } catch (e) { toast("FT8/FT4: " + e.message); }
+    } catch (e) {
+      toast("FT8/FT4: " + e.message);
+      if (!loaded && root.isConnected && !signal?.aborted) setTimeout(load, 3000);      // a restarting Pi or a dropped link: ask again
+    }
   }
   load();
   const timer = setInterval(() => { if (root.isConnected) tickSlot(); else clearInterval(timer); }, 250);
