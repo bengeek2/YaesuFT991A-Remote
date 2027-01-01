@@ -122,8 +122,8 @@ export function createOperator(host, queue) {
 
 // ------------------------------------------------------------------ what was in use
 // Which 50 Hz segments (60 of them, 0..3000 Hz) carried a signal in one slot's waterfall rows, decoded or not. Each segment takes the loudest of its four columns in every row,
-// averaged over the slot: noise alone comes to about 18 and stays under 24, a signal of -20 dB is about 30.
-export const BUSY_LEVEL = 30;
+// averaged over the slot: noise alone comes to about 18 and stays under 24, a signal of -18 dB is about 37. (30 gave false alarms on the air.)
+export const BUSY_LEVEL = 36;
 export function busySegments(rows) {
   return Array.from({ length: 60 }, (_, s) => {
     let sum = 0;
