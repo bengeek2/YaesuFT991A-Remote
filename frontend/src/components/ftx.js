@@ -372,10 +372,15 @@ export function createFtx(host, ctx) {
   // ------------------------------------------------------------------ transmit
   const isRr73 = (text) => / RR73$/i.test(text);
   // RR73 is repeated like any other message, but with others waiting it only gets "RR73 repeats" tries before we move on to them
-  function moveOn() {
+  // the shorter limit in force for the message being sent, or 0 when Repeats applies
+  function rr73Limit() {
     const text = info.pending?.text;
-    if (!text || !isRr73(text) || !op.engaged || !txEnabled || !control() || !(op.autoCq || $("fx-qauto").checked) || !queue.list.length) return;
-    if (tries.text !== text || tries.n < (info.settings.rr73_repeats || 3)) return;
+    if (!text || !isRr73(text) || !op.engaged || !txEnabled || !control() || !(op.autoCq || $("fx-qauto").checked) || !queue.list.length) return 0;
+    return info.settings.rr73_repeats || 3;
+  }
+  function moveOn() {
+    const lim = rr73Limit();
+    if (!lim || tries.text !== info.pending.text || tries.n < lim) return;
     haltAuto(); op.exhausted(nowS());                        // their next slot is still decoded first, as when the repeats run out
   }
   async function sendTx(text, parity, repeats) {
@@ -425,7 +430,11 @@ export function createFtx(host, ctx) {
     const L = slotLen(), idx = Math.floor(t / L), into = t - idx * L;
     let c = idx; while (c % 2 !== p.parity || (c === idx && into > 0.9)) c++;
     const wait = Math.max(0, Math.ceil(c * L + 0.2 - t));
-    el_.textContent = `Sending "${p.text}" at ${Math.round(p.f0)} Hz in ${p.parity ? "odd" : "even"} slots. ` + (info.transmitting ? "Transmitting now. " : `Next transmission in ${wait} s. `) + `(${p.left} left, ${p.sent} sent)`;
+    // with others waiting, RR73 counts down to its own limit: someone who joins after it was reached still gets one more RR73 first
+    const lim = rr73Limit(), n = tries.text === p.text ? tries.n : 0;
+    const more = lim ? Math.min(p.left, Math.max(info.transmitting ? 0 : 1, lim - n)) : 0;
+    const count = lim ? `(${more ? `${more} more` : "last one"}, ${n} sent, then the next caller)` : `(${p.left} left, ${p.sent} sent)`;
+    el_.textContent = `Sending "${p.text}" at ${Math.round(p.f0)} Hz in ${p.parity ? "odd" : "even"} slots. ` + (info.transmitting ? "Transmitting now. " : `Next transmission in ${wait} s. `) + count;
   }
 
   // ------------------------------------------------------------------ log
