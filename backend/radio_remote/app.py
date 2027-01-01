@@ -149,6 +149,9 @@ class Hub:
         return bool((self.audio and self.audio.freedv_state().get("on")) or (self.sstv and self.sstv.on))
 
     def _on_change(self, changed: dict) -> None:
+        split = self.ftx.split if self.ftx else None              # FT8 "Fake It" moves the dial for one transmission: the pages keep showing where the operator set it
+        if split and changed.get("frequency") == split[1]:
+            changed = {k: v for k, v in changed.items() if k != "frequency"}
         if changed.get("connected") is True and self.app_preset and self._operators():
             self.schedule_app_preset("the app")
         if "mode" in changed and self.audio is not None and self._wants_wide():
@@ -1760,7 +1763,7 @@ def create_app(cfg: dict, driver: RadioDriver | None = None, auth: AuthStore | N
     net = _offline if os.environ.get("RADIO_REMOTE_TESTING") else None
     app[K_LIVEMAP] = (PskFeed(open_conn=net), DxCluster(lambda: app[K_CFG], lambda: config.ftx_callsign(app[K_CFG]), open_conn=net))
     app[K_FTX] = app[K_HUB].ftx = ftx_engine = FtxEngine(lambda: app[K_CFG], audio, app[K_HUB]._broadcast, lambda: driver.state.get("frequency") or 0, guard,
-                                                          lambda cid: cid in app[K_HUB].clients)
+                                                          lambda cid: cid in app[K_HUB].clients, radio=driver)
 
     watchdog = sdnotify.Watchdog(lambda: guard._task is not None and not guard._task.done())
 

@@ -11,6 +11,7 @@ import asyncio
 import base64
 import collections
 import logging
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable
@@ -39,6 +40,8 @@ LATE_START_S = 1.3                # a message asked for up to this long after PT
 TX_RATE = 16000                   # the audio service's playback clips are 16 kHz
 WF_COLS = 240                     # waterfall: 0..3000 Hz in 12.5 Hz columns
 WF_EVERY = 2400                   # one waterfall row per 200 ms of audio
+FAKE_LOW, FAKE_STEP = 1500, 500   # "Fake It": the audio we transmit stays in FAKE_LOW .. FAKE_LOW + FAKE_STEP Hz, where the radio's transmit passband is flat
+USB_MODES = re.compile(r"^(USB|(DATA|PKT)(?!.*FM).*U(SB)?)$", re.I)
 
 
 def _unit_ms(v: str, unit: str) -> float:
@@ -83,6 +86,11 @@ def waterfall_columns(power: np.ndarray) -> np.ndarray:
     return np.maximum.reduceat(power[:edges[-1]], edges[:-1])
 
 
+def fake_it_shift(f0: float) -> int:
+    """How far to move the dial for one transmission so that an audio frequency of f0 - shift gives the same frequency on the air (upper sideband)."""
+    return int((f0 - FAKE_LOW) // FAKE_STEP) * FAKE_STEP
+
+
 class Pending:
     def __init__(self, conn: str, text: str, canon: str, f0: float, parity: int, repeats: int):
         self.conn, self.text, self.canon, self.f0, self.parity, self.repeats = conn, text, canon, f0, parity, repeats
@@ -90,8 +98,10 @@ class Pending:
 
 
 class FtxEngine:
-    def __init__(self, get_cfg: Callable[[], dict], audio, broadcast: Callable[[dict], None], get_freq: Callable[[], int], guard, has_client: Callable[[str], bool]):
+    def __init__(self, get_cfg: Callable[[], dict], audio, broadcast: Callable[[dict], None], get_freq: Callable[[], int], guard, has_client: Callable[[str], bool], radio=None):
         self.get_cfg, self.audio, self.broadcast, self.get_freq, self.guard, self.has_client = get_cfg, audio, broadcast, get_freq, guard, has_client
+        self.radio = radio                                    # only for "Fake It": its state and set_frequency
+        self.split: tuple[int, int] | None = None             # while "Fake It" has the dial moved: (where it was, where it is now)
         self.on = False
         self.mode = "FT8"
         self.rx: ftx.SlotRx | None = None
@@ -115,7 +125,8 @@ class FtxEngine:
     def settings(self) -> dict:
         c = self.get_cfg()
         return {"callsign": config.ftx_callsign(c), "grid_square": config.ftx_grid(c), "tx_freq_hz": c["ftx"]["tx_freq_hz"], "tx_level_db": c["ftx"]["tx_level_db"],
-                "max_tx_repeats": c["ftx"]["max_tx_repeats"], "cq_only": c["ftx"]["cq_only"], "clock_check": c["ftx"]["clock_check"]}
+                "max_tx_repeats": c["ftx"]["max_tx_repeats"], "cq_only": c["ftx"]["cq_only"], "clock_check": c["ftx"]["clock_check"],
+                "fake_it": c["ftx"]["fake_it"]}
 
     def apply_settings(self) -> None:
         self.broadcast({"t": "ftx", "k": "settings", "settings": self.settings()})
@@ -156,6 +167,8 @@ class FtxEngine:
             log.info("FT8/FT4 on, mode %s", m)
         else:
             await self.halt("switched off")
+            if self._hb_task is not None and self.split is not None:          # let it put the dial back before the radio is closed
+                await asyncio.wait({self._hb_task}, timeout=5)
             self.audio.ftx_feed = None
             self.on, self.rx = False, None
             t, self._tx_task = self._tx_task, None
@@ -216,7 +229,7 @@ class FtxEngine:
         self.decoding_ms = (time.perf_counter() - t) * 1000.0
         if not self.on or mode != self.mode:
             return
-        hz = int(self.get_freq() or 0)
+        hz = self._dial()
         had = self._slot_texts.setdefault(idx, set())                                # the early pass already showed some of these
         fresh = [d for d in sorted(found, key=lambda d: -d.snr) if d.text not in had]
         had.update(d.text for d in fresh)
@@ -237,6 +250,54 @@ class FtxEngine:
             await self._check_clock()
 
     # --------------------------------------------------------------- transmit
+    def _dial(self) -> int:
+        """The frequency the operator set, also while "Fake It" has the radio's dial somewhere else."""
+        now = int(self.get_freq() or 0)
+        return self.split[0] if self.split and now == self.split[1] else now
+
+    async def _shift(self, f0: float) -> float:
+        """"Fake It": move the dial for this transmission and return the audio frequency that then puts us on the same spot. Returns f0 (nothing moved) when off or not possible."""
+        if self.radio is None or not self.get_cfg()["ftx"]["fake_it"]:
+            return f0
+        st = self.radio.state
+        shift, dial = fake_it_shift(f0), int(st.get("frequency") or 0)
+        # in split, or with VFO B selected, moving this dial would not move what we transmit on
+        if not shift or not dial or st.get("split") or st.get("active_vfo") == "b" or not USB_MODES.match(str(st.get("mode") or "")):
+            return f0
+        self.split = (dial, dial + shift)
+        try:
+            await self.radio.set_frequency(dial + shift)
+            for _ in range(3):                                           # never transmit shifted audio unless the dial really moved
+                if st.get("frequency") == dial + shift:
+                    return f0 - shift
+                await asyncio.sleep(0.05)
+            log.warning("FT8/FT4: the dial did not move for Fake It; sending without it")
+        except Exception:
+            log.exception("FT8/FT4: could not move the dial for Fake It; sending without it")
+        await self._unshift()
+        return f0
+
+    async def _unshift(self) -> None:
+        """Put the dial back after "Fake It", unless the operator has turned it in the meantime."""
+        if self.split is None:
+            return
+        was, moved = self.split
+        try:
+            for _ in range(5):
+                if self.radio.state.get("frequency") not in (was, moved):
+                    return
+                await self.radio.set_frequency(was)
+                if self.radio.state.get("frequency") == was:
+                    return
+                await asyncio.sleep(0.2)
+            raise RuntimeError("the radio did not take the frequency")
+        except Exception:
+            log.exception("FT8/FT4: could not put the dial back to %d Hz", was)
+            self.last_error = f"the dial could not be put back to {was / 1e6:.6f} MHz: set it by hand"
+            self.broadcast({"t": "patch", "d": {"frequency": self.radio.state.get("frequency")}})        # show where the radio really is
+        finally:
+            self.split = None
+
     def set_tx(self, conn: str, text: str, f0: float, parity: int, repeats: int | None = None) -> dict:
         """Send this message in every slot of this parity (0 = even slots, 1 = odd) from the next one on, until replaced or halted."""
         if not self.on:
@@ -293,6 +354,7 @@ class FtxEngine:
                 await self._transmit(p, idx)
             except Exception:
                 log.exception("FT8/FT4 transmit failed")
+                await self._unshift()
                 self.pending, self.transmitting = None, False
                 self.last_error = "the transmission failed (see the log)"
                 self.broadcast({"t": "ftx", "k": "pending", "pending": None, "why": self.last_error})
@@ -303,7 +365,8 @@ class FtxEngine:
             self.broadcast({"t": "ftx", "k": "pending", "pending": None, "why": "the operator left"})
             return
         cfg = self.get_cfg()["ftx"]
-        sig, canon = ftx.encode(p.text, self.mode, p.f0, TX_RATE)
+        audio_hz = await self._shift(p.f0)
+        sig, canon = ftx.encode(p.text, self.mode, audio_hz, TX_RATE)
         level = db_to_gain(float(cfg["tx_level_db"]))
         clip = np.concatenate([np.zeros(int(LEAD_S * TX_RATE)), sig * level * 32767.0, np.zeros(int(TAIL_S * TX_RATE))]).astype("<i2")
         await self.audio.hold_capture(True)                                          # the sound card output must be running
@@ -317,6 +380,7 @@ class FtxEngine:
             self.pending = None
             self.last_error = str(e)
             self.broadcast({"t": "ftx", "k": "pending", "pending": None, "why": str(e)})
+            await self._unshift()
             return
         self.transmitting = True
         self._last_tx_slot = idx
@@ -325,7 +389,7 @@ class FtxEngine:
         p.repeats -= 1
         log.info("FT8/FT4 transmit %s at %.0f Hz in slot %s (PTT took %.0f ms)", canon, p.f0, time.strftime("%H:%M:%S", time.gmtime(idx * ftx.MODES[self.mode]["slot"])), (time.perf_counter() - t0) * 1000)
         self.broadcast({"t": "patch", "d": {"ptt_owner": self.guard.owner}})
-        self.broadcast({"t": "ftx", "k": "tx", "text": canon, "c": cty.country(canon.split()[0]) if not canon.startswith("CQ") else "", "f": round(p.f0), "t0": idx * ftx.MODES[self.mode]["slot"], "parity": idx % 2, "mode": self.mode, "hz": int(self.get_freq() or 0)})
+        self.broadcast({"t": "ftx", "k": "tx", "text": canon, "c": cty.country(canon.split()[0]) if not canon.startswith("CQ") else "", "f": round(p.f0), "t0": idx * ftx.MODES[self.mode]["slot"], "parity": idx % 2, "mode": self.mode, "hz": self._dial()})
         self._hb_task = asyncio.create_task(self._heartbeat(p))
 
     async def _heartbeat(self, p: Pending) -> None:
@@ -338,6 +402,12 @@ class FtxEngine:
                 await self.guard.heartbeat(p.conn)
                 await asyncio.sleep(0.25)
         finally:
+            if self.split is not None:
+                for _ in range(50):                                      # never move the dial under a carrier: wait for the radio to be un-keyed
+                    if not (self.guard.keyed and self.guard.owner == p.conn):
+                        break
+                    await asyncio.sleep(0.1)
+                await self._unshift()
             self.transmitting = False
             if self.pending is p and p.repeats <= 0:
                 self.pending = None

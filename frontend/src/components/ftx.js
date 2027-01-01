@@ -101,6 +101,7 @@ export function createFtx(host, ctx) {
         <label>Grid square <input id="fs-grid" maxlength="6" size="7" placeholder="IN51"></label>
         <label title="Level of the tones sent to the radio. Keep the radio's ALC at zero: more is not better.">TX level, dB <input id="fs-lvl" type="number" min="-40" max="0" step="1"></label>
         <label title="The same message is repeated this many times unanswered, then transmitting stops by itself.">Repeats <input id="fs-rep" type="number" min="1" max="30" step="1" size="3"></label>
+        <label class="chk" title="Shift the radio's dial for each transmission so the audio stays between 1500 and 2000 Hz, where the radio gives full power. You transmit on the same frequency."><input type="checkbox" id="fs-fake"> Fake It (full power at any frequency)</label>
         <label title="What this device plays while this screen is open (other devices are not affected). The decoder works on the Pi's own audio, so it needs no sound.">Sound here <select id="fs-snd"><option value="off">Off</option><option value="low">Low</option></select></label>
         <button type="button" id="fs-save" class="active">Apply</button></div>
       <p class="dim" id="fs-note"></p>
@@ -691,13 +692,14 @@ export function createFtx(host, ctx) {
     const s = info.settings;
     if (document.activeElement?.closest?.(".ftx-set")) return;
     $("fs-call").value = s.callsign || ""; $("fs-grid").value = s.grid_square || ""; $("fs-lvl").value = s.tx_level_db ?? -6; $("fs-rep").value = s.max_tx_repeats ?? 6;
-    for (const id of ["fs-call", "fs-grid", "fs-lvl", "fs-rep", "fs-save"]) $(id).disabled = !admin;
+    $("fs-fake").checked = !!s.fake_it;
+    for (const id of ["fs-call", "fs-grid", "fs-lvl", "fs-rep", "fs-fake", "fs-save"]) $(id).disabled = !admin;
     $("fs-note").textContent = admin ? "" : "Only an administrator can change these.";
     $("fs-up").hidden = !admin;
   }
   $("fs-save").onclick = async () => {
     try {
-      await api("/api/config", "PUT", { ftx: { callsign: $("fs-call").value.trim().toUpperCase(), grid_square: $("fs-grid").value.trim(), tx_level_db: +$("fs-lvl").value, max_tx_repeats: +$("fs-rep").value } });
+      await api("/api/config", "PUT", { ftx: { callsign: $("fs-call").value.trim().toUpperCase(), grid_square: $("fs-grid").value.trim(), tx_level_db: +$("fs-lvl").value, max_tx_repeats: +$("fs-rep").value, fake_it: $("fs-fake").checked } });
       toast("FT settings applied.");
     } catch (e) { toast(e.message); }
   };

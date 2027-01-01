@@ -69,10 +69,11 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "reporter": {"enabled": False, "announce": True, "watch": True, "callsign": "", "grid_square": "", "message": "", "host": "qso.freedv.org", "tls": True,
                  "psk": False},          # psk: also send the stations heard to PSK Reporter (see pskreporter.py); needs the callsign and grid square above
     # FT8 / FT4 (the FT8/FT4 tab; see ftx_engine.py and audio/ftx.py). callsign / grid_square are sent in the messages (callsign empty = the FreeDV Reporter callsign);
+    # fake_it = shift the dial for each transmission so the audio stays in the flat part of the transmit passband (like WSJT-X "Fake It");
     # tx_freq_hz = the audio frequency of our transmissions; tx_level_db = level of the tones sent to the radio (keep the ALC at zero); max_tx_repeats = how many times the
     # same message is repeated unanswered before transmitting stops by itself; cq_only = list only CQ calls; clock_check = warn when the Pi's clock is not synchronised.
     "dxcluster": {"enabled": True, "host": "dxc.ve7cc.net", "port": 23, "callsign": "", "same_continent": True, "commands": ""},      # DX Cluster key (wide computers); commands: sent after login, one per line
-    "ftx": {"mode": "FT8", "callsign": "", "grid_square": "", "tx_freq_hz": 1500, "tx_level_db": -6.0, "max_tx_repeats": 6, "cq_only": False, "clock_check": True},
+    "ftx": {"mode": "FT8", "callsign": "", "grid_square": "", "tx_freq_hz": 1500, "tx_level_db": -6.0, "max_tx_repeats": 6, "cq_only": False, "clock_check": True, "fake_it": False},
     # Uploading logged FT8/FT4 contacts (see uploaders.py). Credentials stay in this file (readable by the service only) and are never shown again in the web page.
     # auto_* = upload a contact as soon as it is logged. clublog_api = the application key Club Log issues to a program.
     "upload": {"qrz_key": "", "eqsl_user": "", "eqsl_password": "", "clublog_email": "", "clublog_password": "", "clublog_api": "",
