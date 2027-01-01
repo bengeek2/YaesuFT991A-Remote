@@ -101,7 +101,7 @@ export function createFtx(host, ctx) {
         <label>Grid square <input id="fs-grid" maxlength="6" size="7" placeholder="IN51"></label>
         <label title="Level of the tones sent to the radio. Keep the radio's ALC at zero: more is not better.">TX level, dB <input id="fs-lvl" type="number" min="-40" max="0" step="1"></label>
         <label title="The same message is repeated this many times unanswered, then transmitting stops by itself.">Repeats <input id="fs-rep" type="number" min="1" max="30" step="1" size="3"></label>
-        <label title="RR73 is repeated this many times unless their 73 arrives first. Kept apart from Repeats, as many stations never send 73.">RR73 repeats <input id="fs-rr73" type="number" min="1" max="30" step="1" size="3"></label>
+        <label title="While others wait in the queue, RR73 is sent at most this many times before moving on to them. With nobody waiting, Repeats applies.">RR73 repeats if others wait <input id="fs-rr73" type="number" min="1" max="30" step="1" size="3"></label>
         <label class="chk" title="Shift the radio's dial for each transmission so the audio stays between 750 and 1250 Hz, where the radio gives full power. You transmit on the same frequency."><input type="checkbox" id="fs-fake"> Fake It (full power at any frequency)</label>
         <label title="What this device plays while this screen is open (other devices are not affected). The decoder works on the Pi's own audio, so it needs no sound.">Sound here <select id="fs-snd"><option value="off">Off</option><option value="low">Low</option></select></label>
         <button type="button" id="fs-save" class="active">Apply</button></div>
@@ -336,7 +336,7 @@ export function createFtx(host, ctx) {
     if (r.qso !== qso && r.qso) qso = { ...r.qso, tOn: r.qso.tOn || qso?.tOn || new Date(nowS() * 1000) };
     if (r.log) logQso();
     // working in turn, a station repeating itself does not start our repeats over: otherwise one that never copies us holds up everybody behind it
-    const again = r.tx && r.tx.text === tries.text && (op.autoCq || $("fx-qauto").checked) && (info.pending?.text === r.tx.text || tries.n >= repeatsFor(r.tx.text));
+    const again = r.tx && r.tx.text === tries.text && (op.autoCq || $("fx-qauto").checked) && (info.pending?.text === r.tx.text || tries.n >= (info.settings.max_tx_repeats || 6));
     if (r.tx) { if (!again) sendTx(r.tx.text, r.tx.parity, r.tx.repeats); }
     else if (r.halt && txEnabled) { if (op.engaged) op.finished(nowS()); else haltAuto(); }             // the contact is over: the next one, or stop repeating
     paintTop();
@@ -371,9 +371,14 @@ export function createFtx(host, ctx) {
 
   // ------------------------------------------------------------------ transmit
   const isRr73 = (text) => / RR73$/i.test(text);
-  const repeatsFor = (text) => (isRr73(text) ? info.settings.rr73_repeats || 3 : info.settings.max_tx_repeats || 6);
+  // RR73 is repeated like any other message, but with others waiting it only gets "RR73 repeats" tries before we move on to them
+  function moveOn() {
+    const text = info.pending?.text;
+    if (!text || !isRr73(text) || !op.engaged || !txEnabled || !control() || !(op.autoCq || $("fx-qauto").checked) || !queue.list.length) return;
+    if (tries.text !== text || tries.n < (info.settings.rr73_repeats || 3)) return;
+    haltAuto(); op.exhausted(nowS());                        // their next slot is still decoded first, as when the repeats run out
+  }
   async function sendTx(text, parity, repeats) {
-    if (!repeats && isRr73(text)) repeats = repeatsFor(text);     // RR73 has its own limit, however it is sent
     if (viewer) return false;
     if (!txEnabled) { toast("Transmitting is not enabled: press Enable TX."); return false; }
     if (!can()) { toast("You need control of the radio to transmit."); return false; }
@@ -736,7 +741,7 @@ export function createFtx(host, ctx) {
       paintPending();
     }
     else if (m.k === "tx") { info.transmitting = true; tries.n = m.text === tries.text ? tries.n + 1 : 1; tries.text = m.text; txSlots.add(Math.round(m.t0 / slotLen())); addDirected(rowOf({ f: m.f, snr: 0, dt: 0, text: m.text, c: m.c }, { parity: m.parity }, true)); }
-    else if (m.k === "txdone") { info.transmitting = false; }
+    else if (m.k === "txdone") { info.transmitting = false; moveOn(); }
     else if (m.k === "settings") { info.settings = m.settings; paintSettings(); paintTop(); }
     else if (m.k === "clock") { info.clock = { ok: m.ok, offset_ms: m.offset_ms, source: m.source }; paintClock(); }
     else if (m.k === "logged") { if (!logRows.some((x) => x.id === m.q.id)) logRows.unshift(m.q); paintLog(); }
