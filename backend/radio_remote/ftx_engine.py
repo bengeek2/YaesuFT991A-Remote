@@ -126,7 +126,7 @@ class FtxEngine:
         c = self.get_cfg()
         return {"callsign": config.ftx_callsign(c), "grid_square": config.ftx_grid(c), "tx_freq_hz": c["ftx"]["tx_freq_hz"], "tx_level_db": c["ftx"]["tx_level_db"],
                 "max_tx_repeats": c["ftx"]["max_tx_repeats"], "cq_only": c["ftx"]["cq_only"], "clock_check": c["ftx"]["clock_check"],
-                "fake_it": c["ftx"]["fake_it"]}
+                "fake_it": c["ftx"]["fake_it"], "rr73_repeats": c["ftx"]["rr73_repeats"]}
 
     def apply_settings(self) -> None:
         self.broadcast({"t": "ftx", "k": "settings", "settings": self.settings()})

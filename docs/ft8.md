@@ -49,7 +49,7 @@ Each slot is decoded twice: an **early pass** about 1.5 s before the slot ends, 
 
 3. The contact is logged when it is complete for you (you send RR73 or 73, or the last message arrives). **Halt TX** stops everything at once and switches *Enable TX* off.
 
-The Pi repeats the current message in every slot of the chosen parity until the next one replaces it, the contact ends, you press Halt, or it has been sent *Repeats* times (default 6) without progress. **Log QSO** logs the current DX station by hand and **Erase** forgets it.
+The Pi repeats the current message in every slot of the chosen parity until the next one replaces it, the contact ends, you press Halt, or it has been sent *Repeats* times (default 6) without progress. RR73 has its own limit, *RR73 repeats* (default 3). **Log QSO** logs the current DX station by hand and **Erase** forgets it.
 
 ## Transmit safety
 

@@ -101,6 +101,7 @@ export function createFtx(host, ctx) {
         <label>Grid square <input id="fs-grid" maxlength="6" size="7" placeholder="IN51"></label>
         <label title="Level of the tones sent to the radio. Keep the radio's ALC at zero: more is not better.">TX level, dB <input id="fs-lvl" type="number" min="-40" max="0" step="1"></label>
         <label title="The same message is repeated this many times unanswered, then transmitting stops by itself.">Repeats <input id="fs-rep" type="number" min="1" max="30" step="1" size="3"></label>
+        <label title="RR73 is repeated this many times unless their 73 arrives first. Kept apart from Repeats, as many stations never send 73.">RR73 repeats <input id="fs-rr73" type="number" min="1" max="30" step="1" size="3"></label>
         <label class="chk" title="Shift the radio's dial for each transmission so the audio stays between 750 and 1250 Hz, where the radio gives full power. You transmit on the same frequency."><input type="checkbox" id="fs-fake"> Fake It (full power at any frequency)</label>
         <label title="What this device plays while this screen is open (other devices are not affected). The decoder works on the Pi's own audio, so it needs no sound.">Sound here <select id="fs-snd"><option value="off">Off</option><option value="low">Low</option></select></label>
         <button type="button" id="fs-save" class="active">Apply</button></div>
@@ -335,7 +336,7 @@ export function createFtx(host, ctx) {
     if (r.qso !== qso && r.qso) qso = { ...r.qso, tOn: r.qso.tOn || qso?.tOn || new Date(nowS() * 1000) };
     if (r.log) logQso();
     // working in turn, a station repeating itself does not start our repeats over: otherwise one that never copies us holds up everybody behind it
-    const again = r.tx && r.tx.text === tries.text && (op.autoCq || $("fx-qauto").checked) && (info.pending?.text === r.tx.text || tries.n >= (info.settings.max_tx_repeats || 6));
+    const again = r.tx && r.tx.text === tries.text && (op.autoCq || $("fx-qauto").checked) && (info.pending?.text === r.tx.text || tries.n >= repeatsFor(r.tx.text));
     if (r.tx) { if (!again) sendTx(r.tx.text, r.tx.parity, r.tx.repeats); }
     else if (r.halt && txEnabled) { if (op.engaged) op.finished(nowS()); else haltAuto(); }             // the contact is over: the next one, or stop repeating
     paintTop();
@@ -369,7 +370,10 @@ export function createFtx(host, ctx) {
   }
 
   // ------------------------------------------------------------------ transmit
+  const isRr73 = (text) => / RR73$/i.test(text);
+  const repeatsFor = (text) => (isRr73(text) ? info.settings.rr73_repeats || 3 : info.settings.max_tx_repeats || 6);
   async function sendTx(text, parity, repeats) {
+    if (!repeats && isRr73(text)) repeats = repeatsFor(text);     // RR73 has its own limit, however it is sent
     if (viewer) return false;
     if (!txEnabled) { toast("Transmitting is not enabled: press Enable TX."); return false; }
     if (!can()) { toast("You need control of the radio to transmit."); return false; }
@@ -690,14 +694,14 @@ export function createFtx(host, ctx) {
     const s = info.settings;
     if (document.activeElement?.closest?.(".ftx-set")) return;
     $("fs-call").value = s.callsign || ""; $("fs-grid").value = s.grid_square || ""; $("fs-lvl").value = s.tx_level_db ?? -6; $("fs-rep").value = s.max_tx_repeats ?? 6;
-    $("fs-fake").checked = !!s.fake_it;
-    for (const id of ["fs-call", "fs-grid", "fs-lvl", "fs-rep", "fs-fake", "fs-save"]) $(id).disabled = !admin;
+    $("fs-fake").checked = !!s.fake_it; $("fs-rr73").value = s.rr73_repeats ?? 3;
+    for (const id of ["fs-call", "fs-grid", "fs-lvl", "fs-rep", "fs-rr73", "fs-fake", "fs-save"]) $(id).disabled = !admin;
     $("fs-note").textContent = admin ? "" : "Only an administrator can change these.";
     $("fs-up").hidden = !admin;
   }
   $("fs-save").onclick = async () => {
     try {
-      await api("/api/config", "PUT", { ftx: { callsign: $("fs-call").value.trim().toUpperCase(), grid_square: $("fs-grid").value.trim(), tx_level_db: +$("fs-lvl").value, max_tx_repeats: +$("fs-rep").value, fake_it: $("fs-fake").checked } });
+      await api("/api/config", "PUT", { ftx: { callsign: $("fs-call").value.trim().toUpperCase(), grid_square: $("fs-grid").value.trim(), tx_level_db: +$("fs-lvl").value, max_tx_repeats: +$("fs-rep").value, fake_it: $("fs-fake").checked, rr73_repeats: +$("fs-rr73").value } });
       toast("FT settings applied.");
     } catch (e) { toast(e.message); }
   };

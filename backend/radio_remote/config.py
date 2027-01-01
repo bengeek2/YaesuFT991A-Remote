@@ -73,7 +73,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     # tx_freq_hz = the audio frequency of our transmissions; tx_level_db = level of the tones sent to the radio (keep the ALC at zero); max_tx_repeats = how many times the
     # same message is repeated unanswered before transmitting stops by itself; cq_only = list only CQ calls; clock_check = warn when the Pi's clock is not synchronised.
     "dxcluster": {"enabled": True, "host": "dxc.ve7cc.net", "port": 23, "callsign": "", "same_continent": True, "commands": ""},      # DX Cluster key (wide computers); commands: sent after login, one per line
-    "ftx": {"mode": "FT8", "callsign": "", "grid_square": "", "tx_freq_hz": 1500, "tx_level_db": -6.0, "max_tx_repeats": 6, "cq_only": False, "clock_check": True, "fake_it": False},
+    "ftx": {"mode": "FT8", "callsign": "", "grid_square": "", "tx_freq_hz": 1500, "tx_level_db": -6.0, "max_tx_repeats": 6, "cq_only": False, "clock_check": True, "fake_it": False, "rr73_repeats": 3},
     # Uploading logged FT8/FT4 contacts (see uploaders.py). Credentials stay in this file (readable by the service only) and are never shown again in the web page.
     # auto_* = upload a contact as soon as it is logged. clublog_api = the application key Club Log issues to a program.
     "upload": {"qrz_key": "", "eqsl_user": "", "eqsl_password": "", "clublog_email": "", "clublog_password": "", "clublog_api": "",
@@ -218,6 +218,8 @@ def validate(cfg: dict) -> dict:
         raise ConfigError("ftx.tx_level_db must be -40..0")
     if not 1 <= fx["max_tx_repeats"] <= 30:
         raise ConfigError("ftx.max_tx_repeats must be 1..30")
+    if not 1 <= fx["rr73_repeats"] <= 30:
+        raise ConfigError("ftx.rr73_repeats must be 1..30")
     sv = cfg["sstv"]
     if not -40 <= sv["tx_level_db"] <= 0:
         raise ConfigError("sstv.tx_level_db must be -40..0")

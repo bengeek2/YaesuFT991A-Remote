@@ -31,7 +31,7 @@ EDITABLE = {
     "rigctl": {"enabled", "port", "allow", "set"},
     "freedv": {"mode", "tx_level_db", "channels", "data_mode", "auto_width", "callsign"},
     "reporter": {"enabled", "announce", "watch", "callsign", "grid_square", "message", "psk"},
-    "ftx": {"mode", "callsign", "grid_square", "tx_freq_hz", "tx_level_db", "max_tx_repeats", "cq_only", "clock_check", "fake_it"},
+    "ftx": {"mode", "callsign", "grid_square", "tx_freq_hz", "tx_level_db", "max_tx_repeats", "cq_only", "clock_check", "fake_it", "rr73_repeats"},
     "sstv": {"tx_level_db", "keep"},
     "cw": {"keyer_slot", "chunk_chars"},
     "rtty": {"tx_level_db"},

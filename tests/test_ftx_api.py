@@ -91,9 +91,10 @@ async def test_every_ft8_setting_can_be_saved_from_the_web_page(make_app):      
     client = await make_app()
     root = await admin_user(client)
     assert set(config.DEFAULTS["ftx"]) <= admin.EDITABLE["ftx"]
-    r = await client.put("/api/config", json={"ftx": {"fake_it": True}}, headers=root.h)
+    r = await client.put("/api/config", json={"ftx": {"fake_it": True, "rr73_repeats": 2}}, headers=root.h)
     assert r.status == 200, await r.text()
     assert (await (await client.get("/api/config")).json())["config"]["ftx"]["fake_it"] is True
+    assert (await client.put("/api/config", json={"ftx": {"rr73_repeats": 0}}, headers=root.h)).status == 400
     await close_all(root)
 
 
