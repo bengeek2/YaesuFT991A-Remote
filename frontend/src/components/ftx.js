@@ -101,7 +101,7 @@ export function createFtx(host, ctx) {
         <label>Grid square <input id="fs-grid" maxlength="6" size="7" placeholder="IN51"></label>
         <label title="Level of the tones sent to the radio. Keep the radio's ALC at zero: more is not better.">TX level, dB <input id="fs-lvl" type="number" min="-40" max="0" step="1"></label>
         <label title="The same message is repeated this many times unanswered, then transmitting stops by itself.">Repeats <input id="fs-rep" type="number" min="1" max="30" step="1" size="3"></label>
-        <label class="chk" title="Shift the radio's dial for each transmission so the audio stays between 1500 and 2000 Hz, where the radio gives full power. You transmit on the same frequency."><input type="checkbox" id="fs-fake"> Fake It (full power at any frequency)</label>
+        <label class="chk" title="Shift the radio's dial for each transmission so the audio stays between 750 and 1250 Hz, where the radio gives full power. You transmit on the same frequency."><input type="checkbox" id="fs-fake"> Fake It (full power at any frequency)</label>
         <label title="What this device plays while this screen is open (other devices are not affected). The decoder works on the Pi's own audio, so it needs no sound.">Sound here <select id="fs-snd"><option value="off">Off</option><option value="low">Low</option></select></label>
         <button type="button" id="fs-save" class="active">Apply</button></div>
       <p class="dim" id="fs-note"></p>

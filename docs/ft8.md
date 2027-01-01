@@ -55,7 +55,7 @@ The Pi repeats the current message in every slot of the chosen parity until the 
 
 Transmitting goes through the same protection as the PTT button: the transmit permission in the administration page, the **control** of the radio (only the operator who has control can transmit), the owner heartbeat (the Pi stops transmitting at once if that page disconnects) and the transmit time limit. The tones are sent at the *TX level* of the settings (default -6 dB); the radio's ALC must stay at zero.
 
-**Fake It** (FT settings, off by default): many radios give less power near the edges of the transmit passband. With it on, the Pi moves the dial in 500 Hz steps for each transmission so the audio stays between 1500 and 2000 Hz, then puts it back; you are on the same frequency on the air, and the page keeps showing your own dial setting. It does nothing in split, with VFO B selected or outside USB / data-USB. If the Pi loses power in the middle of a transmission the dial can be left moved.
+**Fake It** (FT settings, off by default): many radios give less power near the edges of the transmit passband. With it on, the Pi moves the dial in 500 Hz steps for each transmission so the audio stays between 750 and 1250 Hz, then puts it back; you are on the same frequency on the air, and the page keeps showing your own dial setting. It does nothing in split, with VFO B selected or outside USB / data-USB. If the Pi loses power in the middle of a transmission the dial can be left moved.
 
 ## The log, ADIF and uploading
 

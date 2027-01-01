@@ -40,7 +40,7 @@ LATE_START_S = 1.3                # a message asked for up to this long after PT
 TX_RATE = 16000                   # the audio service's playback clips are 16 kHz
 WF_COLS = 240                     # waterfall: 0..3000 Hz in 12.5 Hz columns
 WF_EVERY = 2400                   # one waterfall row per 200 ms of audio
-FAKE_LOW, FAKE_STEP = 1500, 500   # "Fake It": the audio we transmit stays in FAKE_LOW .. FAKE_LOW + FAKE_STEP Hz, where the radio's transmit passband is flat
+FAKE_LOW, FAKE_STEP = 750, 500    # "Fake It": the audio we transmit stays in FAKE_LOW .. FAKE_LOW + FAKE_STEP Hz, where the radio's transmit passband is flat
 USB_MODES = re.compile(r"^(USB|(DATA|PKT)(?!.*FM).*U(SB)?)$", re.I)
 
 

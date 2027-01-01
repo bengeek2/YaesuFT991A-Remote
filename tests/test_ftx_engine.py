@@ -129,7 +129,7 @@ def make_split(cfg, radio):
 
 def test_fake_it_keeps_the_audio_in_the_flat_part_and_the_air_frequency_unchanged():
     for f0 in (200, 499, 500, 1499, 1500, 1999, 2000, 2650, 2900):
-        assert 1500 <= f0 - fake_it_shift(f0) < 2000 and fake_it_shift(f0) % 500 == 0
+        assert 750 <= f0 - fake_it_shift(f0) < 1250 and fake_it_shift(f0) % 500 == 0
 
 
 async def test_fake_it_moves_the_dial_for_the_transmission_and_puts_it_back(ftx, cfg):
@@ -138,7 +138,7 @@ async def test_fake_it_moves_the_dial_for_the_transmission_and_puts_it_back(ftx,
     await eng.set_on(True, "FT8")
     eng.set_tx("c1", "CQ K1FM FN30", 2650, 0)
     await eng._transmit(eng.pending, 100)
-    assert radio.state["frequency"] == 14075000 and eng.split == (14074000, 14075000)
+    assert radio.state["frequency"] == 14075500 and eng.split == (14074000, 14075500)
     tx = [e for e in ev if e.get("k") == "tx"][0]
     assert tx["hz"] == 14074000 and tx["f"] == 2650                      # logged and shown as the operator set it
     guard.keyed = False
@@ -157,7 +157,7 @@ async def test_fake_it_leaves_a_dial_the_operator_turned_and_stays_off_outside_u
     guard.keyed = False
     await until(lambda: any(e.get("k") == "txdone" for e in ev))
     assert radio.state["frequency"] == 7074000 and eng.split is None
-    for mode, f0 in (("LSB", 2650), ("DATA-U", 1700)):                   # wrong sideband; nothing to shift
+    for mode, f0 in (("LSB", 2650), ("DATA-U", 1000)):                   # wrong sideband; nothing to shift
         radio.state["mode"], radio.sets = mode, []
         eng.set_tx("c1", "CQ K1FM FN30", f0, 0)
         await eng._transmit(eng.pending, 102)
