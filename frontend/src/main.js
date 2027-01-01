@@ -98,7 +98,13 @@ let socket = null;
 
 async function boot() {
   socket?.close(); socket = null;
-  const st = await api("/api/status");
+  let st;
+  try { st = await api("/api/status"); }
+  catch {                                            // the Pi or the network is not answering yet: say so and try again, not a black page
+    root.textContent = "Cannot reach the radio server. Trying again...";
+    setTimeout(boot, 3000);
+    return;
+  }
   window.__loadedBuild ??= st.build;            // remember which release this page was loaded from
   if (st.setup_required) return renderLogin(root, true, boot);
   try {
