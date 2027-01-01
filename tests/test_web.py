@@ -147,3 +147,22 @@ async def test_docs_are_served_when_built(client, tmp_path, monkeypatch):
         assert (await client.get("/docs/INSTALL.html")).status == 200
         assert (await client.get("/docs/../backend/radio_remote/app.py")).status in (400, 403, 404)
         assert "Content-Security-Policy" in r.headers
+
+
+async def test_alive_is_answered_without_taking_control(client):
+    """A page returning from the background checks its link; that must not take control from whoever has it."""
+    await setup_admin(client)
+    first = await client.ws_connect("/ws", headers=origin(client))
+    await first.receive()
+    await first.send_json({"id": 1, "type": "set_frequency", "hz": 7_100_000})
+    assert (await recv_until(first, lambda m: m["t"] == "ack"))["ok"]
+    from radio_remote.app import K_HUB
+    lease = client.server.app[K_HUB].lease
+    holder = next(c for c in client.server.app[K_HUB].clients if lease.holds(c))
+    second = await client.ws_connect("/ws", headers=origin(client))
+    await second.receive()
+    await second.send_json({"id": 0, "type": "alive"})
+    assert (await recv_until(second, lambda m: m["t"] == "ack"))["ok"]
+    assert lease.holds(holder)
+    await first.close()
+    await second.close()

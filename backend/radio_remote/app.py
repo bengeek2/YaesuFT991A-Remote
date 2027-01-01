@@ -330,6 +330,8 @@ class Hub:
     async def _handle(self, conn_id: str, session: Session, msg: dict):
         typ = msg.get("type")
         caps = self.driver.caps
+        if typ == "alive":                       # a page checking its link: only the reply matters, so no control is taken and no scan stopped
+            return None
         if typ in LEASE_OPS:
             return await self._lease_op(typ, conn_id, session, msg)
         if typ == "ptt_hb":                      # heartbeats only count for the actual PTT owner (checked in guard)
