@@ -1,3 +1,14 @@
+## 1.1.68.1 (bengeek2 fork)
+
+Built on Radio Remote 1.1.68 by Jorge Matias. This fork adds:
+
+* FT8/FT4 waterfall shown on wide desktop windows.
+* FT8/FT4 waterfall signals drawn at their real frequencies (they were up to 170 Hz low).
+* Settings (Admin, Account, Sign out) usable while the radio is offline.
+* The page reconnects promptly after being in the background.
+
+The general text below is the original project's; its download links point there.
+
 ## Radio Remote
 
 Control a Yaesu radio from a phone, tablet or computer: frequency, mode, filters, meters, memories, transmit with server-side safety and
