@@ -55,6 +55,10 @@ The Pi repeats the current message in every slot of the chosen parity until the 
 
 Transmitting goes through the same protection as the PTT button: the transmit permission in the administration page, the **control** of the radio (only the operator who has control can transmit), the owner heartbeat (the Pi stops transmitting at once if that page disconnects) and the transmit time limit. The tones are sent at the *TX level* of the settings (default -6 dB); the radio's ALC must stay at zero.
 
+**Queue and Auto CQ:** stations that call you while you are busy are listed under the buttons; with *Work in turn* they are taken one after another. **Auto CQ** calls, works whoever answers and calls again. When its repeats run out it listens through an even and an odd slot, and with *Move after break* goes to an open spot first. It switches off after the set minutes without a click or key press. Stay at the controls: a station left calling on its own is under automatic control, which the rules restrict.
+
+**Finding a free spot:** *Suggest freq* proposes an open spot from 200 Hz up, below 2400 Hz when there is one. The scale under the waterfall is coloured where signals were heard in the last odd and even slot: yellow in the slots you transmit in, blue only in the others.
+
 **Fake It** (FT settings, off by default): many radios give less power near the edges of the transmit passband. With it on, the Pi moves the dial in 500 Hz steps for each transmission so the audio stays between 750 and 1250 Hz, then puts it back; you are on the same frequency on the air, and the page keeps showing your own dial setting. It does nothing in split, with VFO B selected or outside USB / data-USB. If the Pi loses power in the middle of a transmission the dial can be left moved.
 
 ## The log, ADIF and uploading

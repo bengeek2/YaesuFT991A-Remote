@@ -1,3 +1,22 @@
+## 1.1.68.2 (bengeek2 fork)
+
+FT8/FT4:
+
+* Queue of stations calling you, worked in the order you choose (first heard, strongest, weakest, farthest, nearest).
+* Auto CQ: calls, works whoever answers, then calls again; after a listening break it can move to an open spot. It switches off after a set time without a click or key press.
+* Suggest freq: proposes an open spot from 200 Hz up, staying below 2400 Hz when it can.
+* Frequency scale with ticks every 50 Hz, a red bracket on the station you are working, and colours where signals were heard (yellow: in your transmit slots; blue: only in the others).
+* Fake It (FT settings, off by default): shifts the dial while transmitting so the audio stays at 750-1250 Hz.
+* RR73 is repeated until their 73 or the repeat limit, with a shorter limit while others are waiting.
+* TX even/odd and the TX marker follow the station you answer.
+
+Fixes:
+
+* The page could stay black when it loaded while the Pi did not answer.
+* "FT8 is not installed" was shown before the Pi had answered.
+
+Going back to an older release: remove `fake_it` and `rr73_repeats` from `[ftx]` in `config.toml` first, or it will not start.
+
 ## 1.1.68.1 (bengeek2 fork)
 
 Built on Radio Remote 1.1.68 by Jorge Matias. This fork adds:
