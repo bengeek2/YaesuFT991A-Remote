@@ -73,8 +73,8 @@ export function createFtx(host, ctx) {
           <div class="ftx-qhead"><b id="fx-qn">Queue (0)</b>
             <label>Order <select id="fx-qorder">${Object.entries(ORDERS).map(([k, t]) => `<option value="${k}">${t}</option>`).join("")}</select></label>
             <label class="chk" title="When a contact is over, take up the next station in the queue"><input type="checkbox" id="fx-qauto"> Work in turn</label>
-            <label title="Auto CQ switches itself off after this long without a click or a key press: the operator has to be there while the radio transmits.">Auto CQ stops after <input id="fx-automin" type="number" min="1" max="60" step="1"> min</label></div>
-            <label class="chk" title="After its listening break, Auto CQ moves your TX frequency to an open spot before calling again. Separate from Hold TX frequency."><input type="checkbox" id="fx-qmove"> Move after break</label>
+            <label title="Auto CQ switches itself off after this long without a click or a key press: the operator has to be there while the radio transmits.">Auto CQ stops after <input id="fx-automin" type="number" min="1" max="60" step="1"> min</label>
+            <label class="chk" title="After its listening break, Auto CQ moves your TX frequency to an open spot before calling again. Separate from Hold TX frequency."><input type="checkbox" id="fx-qmove"> Move after break</label></div>
           <div class="ftx-qlist" id="fx-qlist"></div>
         </div>
         <h3 class="blabel">QSO messages <span class="ftx-hb"><button type="button" class="ftx-clear" id="fx-msgreset" title="Forget the DX station and the contact in progress, stop repeating the message being sent and put the six messages back to the start">Reset QSO</button><button type="button" class="ftx-clear" id="fx-qrz" title="Look the DX station up on QRZ.com (opens a new tab)">QRZ Lookup</button></span></h3>
